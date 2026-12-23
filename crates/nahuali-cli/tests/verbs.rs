@@ -693,9 +693,9 @@ fn recall_answers_a_question_and_says_so_when_nothing_does() {
     let roots = desk.run(&["recall", "exporting formats"]).ok();
     assert!(roots.contains("work:atlas/importer"), "a word finds its other forms: {roots}");
     assert!(desk.run(&["recall", "decision"]).ok().contains("decisión"), "and its accents");
-    let some = desk.run(&["recall", "what does the audit say of kubernetes?"]).ok();
+    let some = desk.run(&["recall", "when is the audit of the importer and of kubernetes?"]).ok();
     assert!(
-        some.starts_with("atlas · nothing holds every word of") && some.contains("holds audit\n"),
+        some.starts_with("atlas · nothing holds every word of") && some.contains("holds audit, importer"),
         "what holds some of the words is offered, and says which: {some}"
     );
     assert_eq!(desk.run(&["recall", "kubernetes"]).ok(), "atlas · nothing known about \"kubernetes\"\n");

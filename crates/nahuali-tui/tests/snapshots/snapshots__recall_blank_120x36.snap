@@ -16,7 +16,7 @@ expression: "render(MockSource :: new(), View::Recall, 120, 36, | _, _ | {})"
  │  Recall                                                                                                            │
  │                                                                                                                    │
  │  Type what you want to know                                                                                        │
- │  Cards, decisions, lessons and notes that hold every word you type.                                                │
+ │  A few words or a sentence. What cards said before is searched too.                                                │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
 

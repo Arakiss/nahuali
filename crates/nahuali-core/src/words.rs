@@ -125,8 +125,8 @@ fn light(word: &str) -> String {
 
 /// What verbs and the names made of them end in, the longest first.
 const ENDINGS: &[&str] = &[
-    "acione", "acion", "ation", "iendo", "ando", "ado", "ada", "ido", "ida", "ing", "ed", "ar", "er", "ir",
-    "ly",
+    "acione", "acion", "ation", "iendo", "ieron", "aban", "ando", "aron", "aba", "ado", "ada", "ian", "ido",
+    "ida", "ing", "an", "ed", "ar", "er", "ir", "ly",
 ];
 
 /// The terms of a text, as a set.
@@ -380,5 +380,23 @@ mod tests {
         assert!(marks("x", &when, &Doing::said("I'm about to run git worktree add for the side")).is_some());
         assert!(marks("x", &when, &Doing::said("git worktree add ../side")).is_some());
         assert!(marks("x", &when, &Doing::said("add a worktree")).is_none());
+    }
+
+    #[test]
+    fn the_forms_of_a_word_have_one_root() {
+        for forms in [
+            &["cortan", "cortaban", "cortar", "cortado", "corta", "cortaron"][..],
+            &["publicar", "publicada", "publicado", "publica", "publicando"],
+            &["decision", "decisión", "decisions"],
+            &["migracion", "migraciones", "migración"],
+            &["graduate", "graduated", "graduates"],
+            &["plan", "plans"],
+            &["stopping", "stopped"],
+            &["city", "cities"],
+        ] {
+            let roots: BTreeSet<String> = forms.iter().flat_map(|f| searched(f)).collect();
+            assert_eq!(roots.len(), 1, "one_root: {forms:?} {roots:?}");
+        }
+        assert_ne!(searched("291485"), searched("291486"), "a number is itself");
     }
 }

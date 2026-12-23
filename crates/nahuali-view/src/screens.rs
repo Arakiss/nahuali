@@ -476,9 +476,7 @@ fn recall(src: &dyn ViewSource, ui: &UiState) -> Screen {
                 Tone::Accent,
                 Node::Empty {
                     title: "Type what you want to know".into(),
-                    line:
-                        "In a few words or in a sentence: cards and their past, decisions, lessons and notes."
-                            .into(),
+                    line: "A few words or a sentence. What cards said before is searched too.".into(),
                 },
             ),
         ])

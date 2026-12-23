@@ -16,7 +16,7 @@
 //! just ends leaves the whole log for the next one to read.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -43,6 +43,9 @@ const IDLE: u64 = 600;
 
 /// How many things are written to the index in one transaction.
 const INDEXED_AT_ONCE: usize = 100;
+
+/// And how many events.
+const WRITTEN_AT_ONCE: usize = 500;
 
 /// Until 0.3.0 the words of each thing were searched here too, by an index
 /// that wanted every one of them. They are weighed by the core now.
@@ -320,6 +323,50 @@ impl Keeper {
         Ok(true)
     }
 
+    /// Keep many events that come together, from an export or from another
+    /// machine: those already held are passed over, and what can be searched
+    /// for is brought up to them once, at the end. Returns how many were new
+    /// and how many could not be read or were refused.
+    async fn keep_all<'a>(&self, lines: impl Iterator<Item = &'a str>) -> Result<(usize, usize), String> {
+        let (mut new, mut bad) = (0, 0);
+        if self.member.is_some() {
+            // A team's server says of each line whether it takes it.
+            for line in lines {
+                match self.keep(line).await {
+                    Ok(kept) => new += usize::from(kept),
+                    Err(_) => bad += 1,
+                }
+            }
+            return Ok((new, bad));
+        }
+        let mut held = self.held.lock().await;
+        let mut known: HashSet<String> = held.events.iter().map(|e| e.id.clone()).collect();
+        let mut fresh: Vec<(Event, String)> = Vec::new();
+        for line in lines {
+            let line = without_command(line);
+            match Event::read(&line) {
+                Line::Event(event) if known.insert(event.id.clone()) => {
+                    fresh.push((*event, line.into_owned()))
+                }
+                Line::Event(_) => {}
+                _ => bad += 1,
+            }
+        }
+        for handful in fresh.chunks(WRITTEN_AT_ONCE) {
+            put(&self.events, None, handful).await?;
+        }
+        new += fresh.len();
+        held.seen += new;
+        for (event, line) in fresh {
+            held.lines.insert(event.id.clone(), (shown_in(&line), line));
+            held.events.push(event);
+        }
+        if new > 0 {
+            self.index(&mut held).await?;
+        }
+        Ok((new, bad))
+    }
+
     /// Bring `thing` in line with the events: write what changed, remove
     /// what is no longer held.
     async fn index(&self, held: &mut Held) -> Result<(), String> {
@@ -573,11 +620,11 @@ impl Keeper {
                     Err(why) => json!({ "error": why }),
                 },
                 Some("take") => {
-                    let mut new = 0;
-                    for line in request["lines"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-                        new += usize::from(self.keep(line).await.unwrap_or(false));
+                    let lines = request["lines"].as_array().into_iter().flatten().filter_map(Value::as_str);
+                    match self.keep_all(lines).await {
+                        Ok((new, _)) => json!({ "new": new }),
+                        Err(why) => json!({ "error": why }),
                     }
-                    json!({ "new": new })
                 }
                 _ => json!({ "error": "this machine does not know that" }),
             };
@@ -612,9 +659,8 @@ impl Keeper {
         if !wanted.is_empty() {
             node::send(&mut stream, &cipher, &json!({ "op": "give", "ids": wanted })).await?;
             let given = node::receive(&mut stream, &cipher).await?;
-            for line in given["lines"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-                took += usize::from(self.keep(line).await.unwrap_or(false));
-            }
+            let lines = given["lines"].as_array().into_iter().flatten().filter_map(Value::as_str);
+            took = self.keep_all(lines).await?.0;
         }
         let lacking: Vec<&String> =
             mine.iter().filter(|(id, _)| !theirs.contains(*id)).map(|(_, line)| line).collect();
@@ -737,12 +783,10 @@ async fn take_in(keeper: &Keeper, home: &Path) {
         .filter(|p| p.extension().is_some_and(|x| x == "jsonl"))
     {
         let Ok(bytes) = std::fs::read(&path) else { continue };
-        for line in String::from_utf8_lossy(&bytes).lines().filter(|l| !l.trim().is_empty()) {
-            match keeper.keep(line).await {
-                Ok(true) => new += 1,
-                Ok(false) => {}
-                Err(_) => bad += 1,
-            }
+        let lines = String::from_utf8_lossy(&bytes);
+        match keeper.keep_all(lines.lines().filter(|l| !l.trim().is_empty())).await {
+            Ok((kept, unread)) => (new, bad) = (new + kept, bad + unread),
+            Err(why) => eprintln!("{} was not taken in: {why}", path.display()),
         }
     }
     if new > 0 || bad > 0 {

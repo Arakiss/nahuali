@@ -6,6 +6,36 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+Recall answers a question. Agents ask in sentences, and until now recall
+wanted every word of them: of 105 questions asked in 27 days of work, 83
+found nothing by their words.
+
+### Added
+
+- **recall:** ask in a few words or in a sentence, in English or Spanish. What
+  holds every word comes first; what is close comes after, and says which
+  words it holds or how alike it is
+- **recall:** what a card said before can be asked for, and is said to be the
+  past
+- **recall:** anything is found by its name too, as `recall k3f9q2`
+- **benchmark:** measured on LongMemEval-S, a public data set: every source
+  among the first five for 91.9% of 470 questions, at least one for 98.7%.
+  How, against what, and what it does not say is in `docs/benchmark.md`
+
+### Changed
+
+- **recall:** `--json` says with each thing which words it `holds`, what
+  `share` of the question that is, and what it said `before`. `near` now also
+  has what holds some of the words
+- **keeper:** the database no longer keeps an index of words. An index made by
+  an older version is taken out at the first start
+
+### Fixed
+
+- **keeper:** taking in an export, or everything another machine holds, no
+  longer grows with the square of its size. A memory of 6,759 events took 30
+  seconds at every start and the first commands gave up; it takes under one
+
 ## [0.3.0] - 2026-12-23
 
 What 27 days of real use by three agent tools showed, repaired.

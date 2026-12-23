@@ -258,8 +258,8 @@ fn read(cache: &Path) -> std::io::Result<HashMap<String, Vec<f32>>> {
         let bytes = fs::read(&path)?;
         let keys = fs::read_to_string(path.with_extension("vec.keys"))?;
         // The model Nahuali installs gives 384 numbers of four bytes.
-        for (key, vector) in keys.lines().zip(bytes.chunks_exact(384 * 4)) {
-            let vector = vector.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+        for (key, vector) in keys.lines().zip(bytes.as_chunks::<{ 384 * 4 }>().0) {
+            let vector = vector.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b));
             held.insert(key.to_string(), vector.collect());
         }
     }

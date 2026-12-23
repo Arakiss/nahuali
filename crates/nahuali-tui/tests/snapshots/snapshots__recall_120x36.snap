@@ -20,7 +20,7 @@ expression: "render(MockSource::new(), View::Recall, 120, 36,\n|_: &MockSource, 
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
  ╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
- │  Close in meaning · 1 (not the same words)                                                                         │
+ │  Close · 1 (some of the words, or other words)                                                                     │
  │                                                                                                                    │
  │  ●  atlas  importer                                                                   0.71 alike · work · 12m ago  │
  │     moving · tests green, review left                                                                              │
