@@ -6,6 +6,26 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+A correction reaches wherever the mistake did.
+
+### Added
+
+- **learn:** `--replaces LESSON` corrects a lesson, or gathers several into one.
+  The old one stops being told and stays in the past; the new one takes its
+  moment, its words and its reach. In 28 days of real work a lesson that named a
+  model out of use was told 617 times after its correction had been written: the
+  old one was for every project, the new one for a single one
+- **failures:** what fails in Antigravity is heard too, and told at its next
+  call to the model, before its next command. Played again over 28 days, 619 of
+  1,109 failures had already stopped three other agents, and the start of a
+  session would have named 46% of them
+- **mcp:** `learn` takes `fails` and `replaces`
+
+### Fixed
+
+- **show:** a lesson that was retired and a note that was forgotten can still be
+  read by name, with why. Their past was kept and there was no way to it
+
 ## [0.7.0] - 2026-12-23
 
 ### Added

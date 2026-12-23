@@ -54,6 +54,9 @@ pub struct NewLesson {
     pub fails: Vec<String>,
     pub everywhere: bool,
     pub stop: bool,
+    /// The lessons it takes the place of. What is not said of it, it has
+    /// from them: when it applies, how far it reaches and whether it stops.
+    pub replaces: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -103,6 +106,9 @@ pub enum Error {
         what: &'static str,
         name: String,
     },
+    /// One lesson cannot take the place of several projects' own, unless it
+    /// is for every project.
+    SeveralProjects(Vec<String>),
     /// A moment whose words mark nothing: the lesson would never be shown.
     MarksNothing(String),
     /// Words of an error that many errors have.
@@ -141,6 +147,11 @@ impl fmt::Display for Error {
                 write!(f, "`{given}` could be {what}:{}", could_be.join(&format!(" or {what}:")))
             }
             Self::Gone { what, name } => write!(f, "{what}:{name} is no longer kept"),
+            Self::SeveralProjects(projects) => write!(
+                f,
+                "those lessons belong to {}: say --everywhere if the new one is for every project, or replace them one by one",
+                projects.join(" and ")
+            ),
             Self::MarksNoFailure(text) => write!(
                 f,
                 "`{text}` could be any error: give two words of it or more, as in --fails \"command not found: timeout\""
@@ -394,7 +405,11 @@ impl<J: Journal> Mind<J> {
     }
 
     /// Record a lesson and the moment it applies.
-    pub fn learn(&mut self, sig: Signature, new: NewLesson) -> Result<Lesson, Error> {
+    ///
+    /// One that takes the place of others reaches wherever they did: a
+    /// correction that reached less would leave the old one being told.
+    pub fn learn(&mut self, mut sig: Signature, mut new: NewLesson) -> Result<Lesson, Error> {
+        let old = self.replaced(&mut sig, &mut new)?;
         let rule = said("a lesson", &new.rule, TEXT)?;
         let moment = said("the moment it applies", &new.moment, LINE)?;
         let when: Vec<String> =
@@ -430,8 +445,61 @@ impl<J: Journal> Mind<J> {
             everywhere: new.everywhere,
             stop: new.stop,
         };
-        self.write(sig, What::Learn(learn))?;
+        self.write(sig.clone(), What::Learn(learn))?;
+        for lesson in old {
+            sig.entropy = sig.entropy.wrapping_add(1);
+            sig.project = lesson.marks.project;
+            let why = format!("replaced by lesson:{name}");
+            self.write(sig.clone(), What::Retire(event::Retire { lesson: lesson.id, why }))?;
+        }
         Ok(self.state.lesson(&name).expect("it was just written").clone())
+    }
+
+    /// The lessons a new one takes the place of, and in it what they leave it.
+    fn replaced(&self, sig: &mut Signature, new: &mut NewLesson) -> Result<Vec<Lesson>, Error> {
+        let mut old: Vec<Lesson> = Vec::new();
+        for given in &new.replaces {
+            let found = self.state.find_lesson(given).map_err(|e| no_such("lesson", given, e))?;
+            if !found.in_force() {
+                return Err(Error::Gone { what: "lesson", name: found.id.clone() });
+            }
+            if !old.iter().any(|l| l.id == found.id) {
+                old.push(found.clone());
+            }
+        }
+        let Some(first) = old.first() else { return Ok(old) };
+        if new.moment.trim().is_empty() {
+            new.moment = first.moment.clone();
+        }
+        let all = |of: fn(&Lesson) -> &Vec<String>| {
+            let mut all: Vec<String> = Vec::new();
+            for words in old.iter().flat_map(of) {
+                if !all.contains(words) {
+                    all.push(words.clone());
+                }
+            }
+            all
+        };
+        if new.when.is_empty() {
+            new.when = all(|l| &l.when);
+        }
+        if new.fails.is_empty() {
+            new.fails = all(|l| &l.fails);
+        }
+        new.everywhere |= old.iter().any(|l| l.everywhere);
+        new.stop |= old.iter().any(|l| l.stop);
+        sig.private |= old.iter().any(|l| l.marks.private);
+        sig.mine |= old.iter().any(|l| l.marks.mine);
+        let mut projects: Vec<String> = old.iter().map(|l| l.marks.project.clone()).collect();
+        projects.sort();
+        projects.dedup();
+        match projects.as_slice() {
+            [one] => sig.project = one.clone(),
+            // What is private to a project is told on no other.
+            _ if new.everywhere && !sig.private => {}
+            _ => return Err(Error::SeveralProjects(projects)),
+        }
+        Ok(old)
     }
 
     /// Retire a lesson that stopped being true.

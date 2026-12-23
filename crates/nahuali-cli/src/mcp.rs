@@ -92,6 +92,12 @@ const TOOLS: &[Tool] = &[
                 Kind::Each,
                 "Words that mark that moment in a command, all of which must be there: worktree add.",
             ),
+            ("fails", Kind::Each, "Words of the error it is about: already exists worktree."),
+            (
+                "replaces",
+                Kind::Each,
+                "A lesson this one corrects or gathers. It stops being told, and what you do not say is taken from it.",
+            ),
             ("everywhere", Kind::Flag, "It applies to every project."),
             ("stop", Kind::Flag, "Serious enough to stop the command once."),
         ],

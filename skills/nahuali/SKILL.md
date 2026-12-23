@@ -94,6 +94,11 @@ nahuali learn "Agent worktrees start from the default branch, not from the branc
   variable"`. It is told right after that failure. When you are told that a
   failure keeps stopping agents and you find what avoids it, leave it so.
   `nahuali failing` lists them.
+- `--replaces lesson:NAME` when it corrects a lesson there is, or gathers
+  several (repeat it). The old one stops being told, and the new one reaches
+  wherever it did and has its moment and its words, unless you give others.
+  Do this instead of writing a second lesson beside one that is out of date:
+  both would be told.
 - `--everywhere` when it is not about this project. `--stop` when repeating
   the mistake is costly enough that the command should be refused once.
 
@@ -112,7 +117,8 @@ It prints the lessons whose moment this is, or "no lesson applies", which
 is the usual answer. Where the tool you run in supports it, this happens by
 itself before each command, and you see a lesson only when one applies. If
 a command is refused with a lesson, read it; if you still mean the command,
-run it again. If a lesson is no longer true: `nahuali retire NAME "why"`.
+run it again. If a lesson is no longer true: `nahuali retire NAME "why"`, or
+`nahuali learn "WHAT IS TRUE NOW" --replaces NAME`.
 
 ## Something worth knowing that is not the state of a work
 

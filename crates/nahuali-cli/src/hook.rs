@@ -10,6 +10,7 @@
 //!
 //!   Before that it hears what failed since the last command ([`heard`]):
 //!   a lesson about that failure is told, or that it keeps happening here.
+//!   For Antigravity `prompt` does it, which it calls sooner.
 //! - `nahuali hook subagent-start`: what keeps going wrong here, to an
 //!   agent that starts within a session. It sees nothing else of the board.
 //!
@@ -36,7 +37,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use nahuali_core::{Actor, Mind, Scope, Signature, Sure, Time};
+use nahuali_core::{Actor, Lesson, Mind, Scope, Signature, Sure, Time};
 use serde_json::{Value, json};
 
 use crate::remote::Remote;
@@ -202,7 +203,7 @@ fn run(kind: &str, input: &Value, tool: Option<&str>) -> Option<String> {
     }
     let me = crate::me_at(&home);
     let local = home.join("local");
-    let agent = (shape == Tool::Claude).then(|| heard::Agent::of(input, tool)).flatten();
+    let agent = (shape != Tool::Cursor).then(|| heard::Agent::of(input, tool)).flatten();
     // Lessons are told once to each agent, not once to all of a session.
     let told_to = agent.as_ref().map(|a| a.name().to_string()).or_else(|| given.session.clone());
     let begins = matches!(kind, "session-start" | "subagent-start");
@@ -238,6 +239,8 @@ fn run(kind: &str, input: &Value, tool: Option<&str>) -> Option<String> {
         }
         "pre-tool" => {
             let now = Time::from_millis(env::now_ms());
+            // Antigravity is told of a failure at its next call to the model.
+            let agent = agent.filter(|_| shape == Tool::Claude);
             let failed = agent.map(|agent| heard::listen(&local, &agent, &project, now)).unwrap_or_default();
             pre_tool(mind, &project, &given, me, tool, shape, &local, told_to, failed)
         }
@@ -246,7 +249,12 @@ fn run(kind: &str, input: &Value, tool: Option<&str>) -> Option<String> {
             // is about what was just done.
             let before = take_held(&local, shape, given.session.as_deref());
             let card = given.first_of_turn.then(|| prompt(&mind, &project, &local)).flatten();
-            let said = [before, card].into_iter().flatten().collect::<Vec<_>>().join("\n\n");
+            // Antigravity calls this before each call to the model, which is
+            // sooner than its next command.
+            let failed = agent
+                .filter(|_| shape == Tool::Antigravity)
+                .and_then(|agent| just_failed(mind, &project, &agent, &local, me, tool));
+            let said = [failed, before, card].into_iter().flatten().collect::<Vec<_>>().join("\n\n");
             (!said.is_empty()).then(|| between(shape, "UserPromptSubmit", said))
         }
         "post-tool" => {
@@ -337,6 +345,95 @@ fn session_start(
     (!said.is_empty()).then(|| said.join("\n\n"))
 }
 
+/// What a tool that is spoken to between its steps is told of a failure.
+fn just_failed(
+    mut mind: Mind<Remote>,
+    project: &str,
+    agent: &heard::Agent,
+    local: &Path,
+    me: String,
+    by: Option<&str>,
+) -> Option<String> {
+    let now = Time::from_millis(env::now_ms());
+    let failed = heard::listen(local, agent, project, now);
+    let compacted = since_compacted(local, agent.name());
+    let after = after_failure(&mind, project, &failed, &|l| is_new(l, Some(agent.name()), compacted), now);
+    if !after.lessons.is_empty() {
+        crate::uses::count("told", after.lessons.len());
+        let _ = mind.shown(
+            signature(project, by, me),
+            after.lessons,
+            Vec::new(),
+            Some(agent.name().into()),
+            false,
+        );
+    }
+    let said = after.said.trim_end();
+    (!said.is_empty()).then(|| said.to_string())
+}
+
+/// Whether an agent has yet to be told of a lesson, or can no longer read it.
+fn is_new(lesson: &Lesson, who: Option<&str>, compacted: Time) -> bool {
+    who.and_then(|who| lesson.sessions.get(who)).is_none_or(|at| *at < compacted)
+}
+
+fn signature(project: &str, by: Option<&str>, me: String) -> Signature {
+    Signature {
+        // The tool that called says who it is; its environment may not.
+        who: env::actor(by, None).unwrap_or_else(|_| Actor::Agent("unattended".to_string())),
+        at_ms: env::now_ms(),
+        entropy: env::entropy(),
+        project: project.to_string(),
+        commit: None,
+        private: false,
+        sure: Sure::Claimed,
+        person: Some(me),
+        mine: false,
+    }
+}
+
+/// What is said about what has just gone wrong, and the lessons in it.
+#[derive(Default)]
+struct After {
+    said: String,
+    lessons: Vec<String>,
+}
+
+/// What has just gone wrong: a lesson about it, or that it keeps on.
+fn after_failure(
+    mind: &Mind<Remote>,
+    project: &str,
+    failed: &[heard::Failed],
+    new: &dyn Fn(&Lesson) -> bool,
+    now: Time,
+) -> After {
+    let about = |failed: &heard::Failed| mind.state().about_failure(Scope::Project(project), &failed.error);
+    let mut after: Vec<&Lesson> = Vec::new();
+    for lesson in failed.iter().flat_map(about).filter(|l| new(l)) {
+        if after.len() < 2 && !after.iter().any(|l| l.id == lesson.id) {
+            after.push(lesson);
+        }
+    }
+    if !after.is_empty() {
+        let mut said = "nahuali · learned before, about what has just failed\n".to_string();
+        for lesson in &after {
+            said.push_str(&text::lesson_block(lesson, &[], None, now));
+        }
+        return After { said, lessons: after.iter().map(|l| l.id.clone()).collect() };
+    }
+    let Some(failed) = failed.iter().find(|f| f.agents > 0 && about(f).is_empty()) else {
+        return After::default();
+    };
+    crate::uses::count("again", 1);
+    let said = format!(
+        "nahuali · what has just failed also stopped {} other agents in the last 7 days, and nobody left \
+         how to avoid it: \"{}\". If you find out: nahuali learn \"WHAT TO DO INSTEAD\" --fails \"WORDS OF \
+         THE ERROR\" (--everywhere if it is not about this project)\n",
+        failed.agents, failed.sign
+    );
+    After { said, lessons: Vec::new() }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn pre_tool(
     mut mind: Mind<Remote>,
@@ -359,38 +456,12 @@ fn pre_tool(
     }
     let now = Time::from_millis(env::now_ms());
     let compacted = told_to.as_deref().map_or(Time(0), |who| since_compacted(local, who));
-    let new = |lesson: &nahuali_core::Lesson| {
-        told_to.as_ref().and_then(|who| lesson.sessions.get(who)).is_none_or(|at| *at < compacted)
-    };
+    let new = |lesson: &Lesson| is_new(lesson, told_to.as_deref(), compacted);
     let (said, names, marks, stops) = {
-        // What has just gone wrong: a lesson about it, or that it keeps on.
-        let about =
-            |failed: &heard::Failed| mind.state().about_failure(Scope::Project(project), &failed.error);
-        let mut after: Vec<&nahuali_core::Lesson> = Vec::new();
-        for lesson in failed.iter().flat_map(about).filter(|l| new(l)) {
-            if after.len() < 2 && !after.iter().any(|l| l.id == lesson.id) {
-                after.push(lesson);
-            }
-        }
-        let again = failed.iter().find(|f| f.agents > 0 && about(f).is_empty());
-        let mut before = String::new();
-        if !after.is_empty() {
-            before.push_str("nahuali · learned before, about what has just failed\n");
-            for lesson in &after {
-                before.push_str(&text::lesson_block(lesson, &[], None, now));
-            }
-        } else if let Some(failed) = again {
-            crate::uses::count("again", 1);
-            before.push_str(&format!(
-                "nahuali · what has just failed also stopped {} other agents in the last 7 days, and nobody left \
-                 how to avoid it: \"{}\". If you find out: nahuali learn \"WHAT TO DO INSTEAD\" --fails \"WORDS OF \
-                 THE ERROR\" (--everywhere if it is not about this project)\n",
-                failed.agents, failed.sign
-            ));
-        }
+        let After { said: before, lessons: after } = after_failure(&mind, project, &failed, &new, now);
         let applies: Vec<_> = crate::more::told(&mind, project, &doing, false)
             .into_iter()
-            .filter(|a| new(a.lesson) && !after.iter().any(|l| l.id == a.lesson.id))
+            .filter(|a| new(a.lesson) && !after.contains(&a.lesson.id))
             .collect();
         if applies.is_empty() && before.is_empty() {
             return None;
@@ -413,21 +484,10 @@ fn pre_tool(
             );
         }
         let marks = applies.iter().flat_map(|a| a.because.clone()).collect::<Vec<_>>();
-        let names = applies.iter().map(|a| a.lesson).chain(after.iter().copied()).map(|l| l.id.clone());
+        let names = applies.iter().map(|a| a.lesson.id.clone()).chain(after);
         (said, names.collect::<Vec<_>>(), marks, stops)
     };
-    let sig = Signature {
-        // The tool that called says who it is; its environment may not.
-        who: env::actor(by, None).unwrap_or_else(|_| Actor::Agent("unattended".to_string())),
-        at_ms: env::now_ms(),
-        entropy: env::entropy(),
-        project: project.to_string(),
-        commit: None,
-        private: false,
-        sure: Sure::Claimed,
-        person: Some(me),
-        mine: false,
-    };
+    let sig = signature(project, by, me);
     crate::uses::count("told", names.len());
     crate::uses::count("stopped", usize::from(stops));
     // If the showing cannot be recorded, it is still shown.
