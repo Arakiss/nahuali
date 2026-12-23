@@ -191,7 +191,7 @@ fn run(kind: &str, input: &Value, tool: Option<&str>) -> Option<String> {
     }
     let me = crate::me_at(&home);
     let local = home.join("local");
-    let journal = Remote::at(home).patient(PATIENCE).hasty();
+    let journal = Remote::at(home).patient(PATIENCE).hasty().shown_in(given.session.as_deref());
     if !journal.exists() {
         return None;
     }
