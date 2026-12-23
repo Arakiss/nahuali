@@ -3426,7 +3426,7 @@ dependencies = [
 
 [[package]]
 name = "nahuali-bench"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "nahuali-core",
  "nahuali-embed",
@@ -3436,7 +3436,7 @@ dependencies = [
 
 [[package]]
 name = "nahuali-cli"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "chacha20poly1305",
  "chrono",
@@ -3453,7 +3453,7 @@ dependencies = [
 
 [[package]]
 name = "nahuali-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3461,7 +3461,7 @@ dependencies = [
 
 [[package]]
 name = "nahuali-embed"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "candle-core",
  "candle-nn",
@@ -3475,7 +3475,7 @@ dependencies = [
 
 [[package]]
 name = "nahuali-tui"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ab_glyph",
  "base64 0.23.1",
@@ -3494,7 +3494,7 @@ dependencies = [
 
 [[package]]
 name = "nahuali-view"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "nahuali-view",
 ]
