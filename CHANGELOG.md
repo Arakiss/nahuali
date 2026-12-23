@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
+### Added
+
+- **lessons:** tell a lesson when a command does it, not when it names it ([#16](https://github.com/Arakiss/nahuali/pull/16))
+
 ## [0.1.1] - 2026-11-27
 
 ### Fixed
@@ -49,6 +55,7 @@ arm64.
 - **Releases:** a version is cut, built and published by itself when a change
   that a user meets lands on `main`.
 
-[Unreleased]: https://github.com/Arakiss/nahuali/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/Arakiss/nahuali/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Arakiss/nahuali/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/Arakiss/nahuali/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Arakiss/nahuali/releases/tag/v0.1.0
