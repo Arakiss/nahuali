@@ -272,8 +272,11 @@ impl Report<'_> {
         }
         if !quiet.is_empty() {
             out.push_str("\nQUIET (nobody has touched it in 14 days; what it says may not be true)\n");
-            for work in &quiet {
-                let name = format!("{}{}", self.place(&work.marks), work.slug);
+            let names: Vec<String> =
+                quiet.iter().map(|w| format!("{}{}", self.place(&w.marks), w.slug)).collect();
+            let wide = names.iter().map(|n| n.chars().count()).max().unwrap_or(0);
+            for (work, name) in quiet.iter().zip(&names) {
+                let name = format!("{name:<wide$}");
                 let line = if work.line.is_empty() {
                     String::new()
                 } else {

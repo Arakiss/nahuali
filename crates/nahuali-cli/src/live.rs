@@ -333,11 +333,15 @@ mod tests {
         )
         .unwrap();
         mind.update(agent(6), card("docs", "writing")).unwrap();
+        let long_ago = Signature { at_ms: env::now_ms() - 20 * 86_400_000, ..agent(7) };
+        mind.update(long_ago, card("cover", "drafts")).unwrap();
         let live = Live::new(Mind::open(FileJournal::at(&home)).unwrap(), "ada".into());
-        let screen = draw(&live, 110, 44);
+        let screen = draw(&live, 110, 50);
         assert!(screen.contains("In motion · 2") && screen.contains("Done lately · 1"), "{screen}");
+        assert!(screen.contains("Quiet, no word in two weeks · 1"), "{screen}");
         let (moving, done) = (screen.find("docs").unwrap(), screen.find("parser").unwrap());
-        assert!(moving < done, "and comes after it:\n{screen}");
+        let quiet = screen.find("cover").unwrap();
+        assert!(moving < quiet && quiet < done, "and comes after it:\n{screen}");
         let _ = std::fs::remove_dir_all(&home);
     }
 }

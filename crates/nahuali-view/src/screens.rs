@@ -155,7 +155,6 @@ fn work_item(w: &Work, now: Stamp) -> Item {
     let sub = match &w.status {
         WorkStatus::Blocked(by) => vec![Span::new(format!("blocked by {by}"), Tone::Danger)],
         WorkStatus::Waiting => vec![Span::new("waiting on you", Tone::Warn)],
-        WorkStatus::Quiet => vec![Span::muted("quiet")],
         _ => Vec::new(),
     };
     Item::new(vec![
@@ -303,7 +302,10 @@ fn board(src: &dyn ViewSource, ui: &UiState) -> Screen {
         };
         // What is finished is told apart from what is in motion: by the
         // end of a day there is more of it, and it needs nobody.
-        let active = b.works.iter().take_while(|w| w.status != WorkStatus::Done).count();
+        // The works come in this order: in motion, quiet, done.
+        let still = |w: &&Work| matches!(w.status, WorkStatus::Quiet | WorkStatus::Done);
+        let active = b.works.iter().take_while(|w| !still(w)).count();
+        let open = b.works.iter().take_while(|w| w.status != WorkStatus::Done).count();
         let in_works = at.checked_sub(b.asks.len());
         let works_node = if active == 0 {
             Node::Empty {
@@ -330,16 +332,20 @@ fn board(src: &dyn ViewSource, ui: &UiState) -> Screen {
             Node::card(format!("In motion · {active}"), Tone::Accent, works_node),
             Node::card(format!("Learned this week · {}", b.lessons.len()), Tone::Accent, lessons_node),
         ];
-        if active < b.works.len() {
-            cards.push(Node::card(
-                format!("Done lately · {}", b.works.len() - active),
-                Tone::Ok,
-                Node::List {
-                    items: b.works[active..].iter().map(|w| work_item(w, now)).collect(),
-                    selected: in_works.filter(|i| *i >= active).map(|i| i - active),
-                },
-            ));
-        }
+        let mut more = |from: usize, to: usize, title: &str, tone: Tone| {
+            if from < to {
+                cards.push(Node::card(
+                    format!("{title} · {}", to - from),
+                    tone,
+                    Node::List {
+                        items: b.works[from..to].iter().map(|w| work_item(w, now)).collect(),
+                        selected: in_works.filter(|i| (from..to).contains(i)).map(|i| i - from),
+                    },
+                ));
+            }
+        };
+        more(active, open, "Quiet, no word in two weeks", Tone::Neutral);
+        more(open, b.works.len(), "Done lately", Tone::Ok);
         Node::Col(cards)
     };
 
