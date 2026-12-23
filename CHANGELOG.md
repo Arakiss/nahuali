@@ -6,6 +6,30 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+What did not reach an agent, now does.
+
+### Added
+
+- **lessons:** one whose moment no command and no error shows, as "when
+  changing colours", is listed by that moment at the start of a session. Of 219
+  lessons in force, 85 had never been told to anyone; 65 of them are now in
+  front of whoever starts
+- **failures:** what fails in Codex is heard too. Played again over 28 days, 663
+  of 1,415 failures had already stopped three other agents, one alone had
+  stopped 244, and the start of a session would have named 40% of them. Each
+  tool hears of its own failures; `nahuali failing` shows them all
+
+### Changed
+
+- **learn:** says so when a lesson has no command to wait for
+
+### Fixed
+
+- **setup:** `--hooks` leaves each hook where it was. It moved its own to the
+  end, and Codex, which trusts a hook by its place, then ran neither it nor the
+  one it had changed places with until they were reviewed again. If that
+  happened to you with 0.5.0, open Codex and type `/hooks`
+
 ## [0.5.0] - 2026-12-23
 
 It learns from what goes wrong without anyone writing it down. Over 28 days

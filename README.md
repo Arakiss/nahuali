@@ -131,7 +131,7 @@ An agent's word carries the session of the tool it spoke in. What the session re
 
 ### A lesson arrives at the moment of the act
 
-A lesson has a rule and the moment it applies. It is not read out at the start of a session, where it would be one more paragraph to skim. It is shown when an agent is about to do the thing it is about.
+A lesson has a rule and the moment it applies. Its rule is not read out at the start of a session, where it would be one more paragraph to skim. It is shown when an agent is about to do the thing it is about.
 
 ```sh
 nahuali learn "Agent worktrees start from the default branch, not from the branch you are on" \
@@ -158,6 +158,7 @@ nahuali · learned before, and it applies to what you are about to do
 | It can stop the act | A lesson marked `--stop` refuses the command once. Running it again goes through, and the stop is recorded |
 | Meaning is for whoever asks | `nahuali check` also shows lessons close in meaning, marked as likenesses. Before a command, unasked, only the words speak: replayed on 600 real commands, meaning brought five lessons and none was needed |
 | Measured on real work | Of 100 lessons told in 27 days of real work, judged by hand, 0.1.1 was right in 52. The rule of today keeps 50 of those and 7 of the other 48: nine in ten belong |
+| No command shows some moments | "When changing colours" is in no command. Such a lesson is listed by its moment, not its rule, at the start of a session: about twenty lines at most, the project's own and the newest first. Of 85 lessons nobody had ever been told, 65 are now in front of whoever starts |
 | It can be wrong | `nahuali lessons --told` says which are told most, the first to narrow; `nahuali retire` takes a lesson out when it stops being true |
 
 With `nahuali setup --hooks` this runs by itself before each command in Claude Code and in Codex. Anywhere else an agent asks: `nahuali check "what I am about to do"`.
@@ -166,9 +167,9 @@ With `nahuali setup --hooks` this runs by itself before each command in Claude C
 
 Agents repeat each other's mistakes, and hardly ever write them down. Over 28 days of real work, 48% of the commands that failed did so in a way that had already stopped three other agents.
 
-With the hooks in Claude Code, Nahuali hears each failure and keeps **one line of what the error says, without its names, paths, numbers and quotes**. When three agents on a project, or three projects, have run into the same one:
+With the hooks in Claude Code and in Codex, Nahuali hears each failure and keeps **one line of what the error says, without its names, paths, numbers and quotes**. When three agents on a project, or three projects, have run into the same one:
 
-- every agent that starts there is told, also those started within a session: at most five lines;
+- every agent that starts there is told, in Claude Code also those started within a session: at most five lines;
 - one it has just happened to is told how often it happens, once, and asked to leave what avoids it;
 - what is left comes back at that moment, right after the failure.
 
@@ -180,18 +181,18 @@ nahuali learn "Name the worktree after the branch" --fails "fatal already exists
 ```text
 atlas · what keeps going wrong, in the last seven days
 
-    4 agents  fatal: … already exists
+    4 agents of claude-code  fatal: … already exists
               lesson:q7m2xd  Name the worktree after the branch
 ```
 
-Played again over those 28 days, the five lines would have named 29% of all failures before they happened. Whether an agent then avoids them is not measured yet.
+Played again over those 28 days, the five lines would have named 29% of all failures in Claude Code before they happened, and 40% in Codex, where a single one had stopped 244 agents. Whether an agent then avoids them is not measured yet.
 
 | Rule | In practice |
 | --- | --- |
 | Never the command | Only the line of the error, with a gap for what is of that one time. An error can repeat a password; a quoted text, a value, a path or an address is not kept |
 | Local only | `<home>/local/failures/`, readable by you alone, thirty days. It does not go to another machine or to a team |
 | It can be off | `NAHUALI_FAILURES=off` |
-| Claude Code for now | It is read from the record Claude Code keeps of its own session. The lessons with `--fails` need it too |
+| Claude Code and Codex | It is read from the record each keeps of its own session. How one tool fails says little to an agent of another, so each hears of its own. The lessons with `--fails` need it too |
 
 When Claude Code compacts a long conversation, the agent forgets what it was told. Nahuali then gives it back what it had written on its own cards, whole, and tells it again the lessons whose moment comes.
 
@@ -291,7 +292,7 @@ No copy of Nahuali has to be trusted for these to hold: they are permissions of 
 
 ```sh
 nahuali setup            # writes the one page an agent reads, for Claude Code, Codex, Antigravity and Cursor
-nahuali setup --hooks    # also, in each: the board at the start of a session, lessons before a command; in Claude Code, what keeps failing
+nahuali setup --hooks    # also, in each: the board at the start of a session, lessons before a command; in Claude Code and Codex, what keeps failing
 nahuali mcp              # the same verbs over the Model Context Protocol
 nahuali doctor           # whether every part is right, and what to do about the ones that are not
 nahuali usage            # how it was used here lately, and where it got in the way

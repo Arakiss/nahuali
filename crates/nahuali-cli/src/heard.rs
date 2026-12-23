@@ -37,12 +37,16 @@ const FIRST: u64 = 512 * 1024;
 /// work, five said a quarter of all failures before they happened; eight,
 /// little more.
 pub const SAID: usize = 5;
+/// The tools whose record can be read.
+const CLAUDE: &str = "claude-code";
+const CODEX: &str = "codex";
 /// How a lesson told before a command begins.
 pub const LEARNED: &str = "nahuali · learned before";
 
 /// Who is acting: a session, and within it which agent.
 #[derive(Clone, Debug)]
 pub struct Agent {
+    tool: &'static str,
     name: String,
     record: PathBuf,
 }
@@ -56,15 +60,23 @@ impl Agent {
 
     /// From what the tool says of itself: its session, its record, and the
     /// agent within it when it is not the main one.
-    pub fn of(input: &Value) -> Option<Self> {
+    pub fn of(input: &Value, tool: Option<&str>) -> Option<Self> {
         let session = input["session_id"].as_str().filter(|s| is_name(s))?;
         let main = Path::new(input["transcript_path"].as_str()?);
+        if tool == Some(CODEX) {
+            // Every agent of Codex has a record of its own, that ends in its
+            // name: `rollout-2026-12-20T11-19-40-<name>.jsonl`.
+            let stem = main.file_stem()?.to_str()?;
+            let name = stem.get(stem.len().checked_sub(36)?..).filter(|n| is_name(n))?;
+            return Some(Self { tool: CODEX, name: name.to_string(), record: main.to_path_buf() });
+        }
+        let tool = CLAUDE;
         let Some(agent) = input["agent_id"].as_str().filter(|a| is_name(a)) else {
-            return Some(Self { name: session.to_string(), record: main.to_path_buf() });
+            return Some(Self { tool, name: session.to_string(), record: main.to_path_buf() });
         };
         // An agent within a session has a record of its own, beside it.
         let record = main.with_extension("").join("subagents").join(format!("agent-{agent}.jsonl"));
-        Some(Self { name: format!("{session}.{agent}"), record })
+        Some(Self { tool, name: format!("{session}.{agent}"), record })
     }
 }
 
@@ -80,6 +92,8 @@ pub struct Known {
     pub sign: String,
     /// How many agents ran into it.
     pub agents: usize,
+    /// Of which tools.
+    pub tools: BTreeSet<String>,
 }
 
 /// Whether this is stopped, by `NAHUALI_FAILURES=off`.
@@ -128,32 +142,34 @@ fn write_mark(path: &Path, mark: &Mark) -> std::io::Result<()> {
         .write_all(json!({ "upto": mark.upto, "told": mark.told }).to_string().as_bytes())
 }
 
-/// What failed since the last time, kept, and the last of it that is known:
-/// each is given back once to each agent.
-pub fn listen(local: &Path, agent: &Agent, project: &str, now: Time) -> Option<Failed> {
-    if off() {
-        return None;
-    }
+/// What failed since the last time, kept. Given back is what this agent was
+/// not told of before, the newest first.
+pub fn listen(local: &Path, agent: &Agent, project: &str, now: Time) -> Vec<Failed> {
+    if off() { Vec::new() } else { heard(local, agent, project, now).unwrap_or_default() }
+}
+
+fn heard(local: &Path, agent: &Agent, project: &str, now: Time) -> Option<Vec<Failed>> {
     let place = mark_of(local, agent);
     let mut mark = read_mark(&place);
     let (text, upto) = since(&agent.record, mark.upto)?;
     mark.upto = Some(upto);
-    let errors = failures(&text);
-    let mut last = None;
-    if !errors.is_empty() {
-        let signs: Vec<(String, String)> =
-            errors.into_iter().filter_map(|e| Some((fails::sign(&e)?, e))).collect();
+    let errors = if agent.tool == CODEX { failures_of_codex(&text) } else { failures(&text) };
+    let signs: Vec<(String, String)> =
+        errors.into_iter().filter_map(|e| Some((fails::sign(&e)?, e))).collect();
+    let mut new = Vec::new();
+    if !signs.is_empty() {
         // Those before this one: an agent is not told that it is often itself.
-        let before = known(local, project, now);
+        let before = known(local, project, Some(agent.tool), now);
         keep(local, agent, project, now, signs.iter().map(|(sign, _)| sign)).ok()?;
-        last = signs.into_iter().rev().find(|(sign, _)| !mark.told.contains(sign)).map(|(sign, error)| {
-            mark.told.insert(sign.clone());
-            let agents = before.iter().find(|k| k.sign == sign).map_or(0, |k| k.agents);
-            Failed { sign, error, agents }
-        });
+        for (sign, error) in signs.into_iter().rev() {
+            if mark.told.insert(sign.clone()) {
+                let agents = before.iter().find(|k| k.sign == sign).map_or(0, |k| k.agents);
+                new.push(Failed { sign, error, agents });
+            }
+        }
     }
     write_mark(&place, &mark).ok()?;
-    last
+    Some(new)
 }
 
 /// A failure that has just happened.
@@ -215,6 +231,50 @@ fn failures(text: &str) -> Vec<String> {
     errors
 }
 
+/// The same, in the record of Codex: a command with its exit code, or a call
+/// that never became a command, refused by a hook or by Codex itself.
+fn failures_of_codex(text: &str) -> Vec<String> {
+    let mut errors = Vec::new();
+    for line in text.lines().filter(|l| l.contains("\"exit_code\":") || l.contains("Script failed")) {
+        let Ok(line) = serde_json::from_str::<Value>(line) else { continue };
+        let payload = &line["payload"];
+        let said = match payload["type"].as_str() {
+            Some("item_completed") => {
+                let item = &payload["item"];
+                if item["type"] != "CommandExecution"
+                    || item["exit_code"].as_i64().is_none_or(|code| code == 0)
+                {
+                    continue;
+                }
+                item["aggregated_output"].as_str().unwrap_or_default().to_string()
+            }
+            Some("custom_tool_call_output" | "function_call_output") => {
+                let parts = payload["output"].as_array().into_iter().flatten();
+                let said = parts.filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join("\n");
+                let Some((_, error)) = said.split_once("Script error:") else { continue };
+                if !said.starts_with("Script failed") {
+                    continue;
+                }
+                unwrapped(error.trim())
+            }
+            _ => continue,
+        };
+        if !said.contains(LEARNED) {
+            errors.push(said);
+        }
+    }
+    errors
+}
+
+/// `exec_command failed: CreateProcess { message: "Unsupported(\"why\")" }`: why.
+fn unwrapped(error: &str) -> String {
+    let Some((what, message)) = error.split_once("{ message: \"") else { return error.to_string() };
+    let what = what.split(':').next().unwrap_or(what);
+    let why = message.split_once("(\\\"").map_or(message, |(_, why)| why);
+    let why = why.replace("\\\\n", "\n").replace("\\n", "\n");
+    format!("{what}: {}", why.lines().next().unwrap_or_default().trim_end_matches(['"', '\\', ')', '}', ' ']))
+}
+
 /// The file of the thirty days a moment is in.
 fn file_of(local: &Path, at: Time) -> PathBuf {
     kept_in(local).join(format!("{}.jsonl", at.0 / KEPT))
@@ -229,7 +289,9 @@ fn keep<'a>(
 ) -> std::io::Result<()> {
     let lines: String = signs
         .map(|sign| {
-            json!({ "at": now.0, "agent": agent.name, "project": project, "sign": sign }).to_string() + "\n"
+            json!({ "at": now.0, "tool": agent.tool, "agent": agent.name, "project": project, "sign": sign })
+                .to_string()
+                + "\n"
         })
         .collect();
     if lines.is_empty() {
@@ -239,14 +301,16 @@ fn keep<'a>(
     private_file(&file_of(local, now), true)?.write_all(lines.as_bytes())
 }
 
-/// What keeps going wrong, for whoever works on this project: what stopped
-/// the most agents in the last days first.
-pub fn known(local: &Path, project: &str, now: Time) -> Vec<Known> {
+/// What keeps going wrong, for whoever works on this project with this tool:
+/// what stopped the most agents in the last days first. How one tool fails
+/// says little to an agent of another.
+pub fn known(local: &Path, project: &str, tool: Option<&str>, now: Time) -> Vec<Known> {
     #[derive(Default)]
     struct Seen {
         agents: BTreeSet<String>,
         here: BTreeSet<String>,
         projects: BTreeSet<String>,
+        tools: BTreeSet<String>,
     }
     if off() {
         return Vec::new();
@@ -264,11 +328,14 @@ pub fn known(local: &Path, project: &str, now: Time) -> Vec<Known> {
             ) else {
                 continue;
             };
-            if at < since || at > now.0 {
+            // Before 0.6.0 there was one.
+            let by = line["tool"].as_str().unwrap_or(CLAUDE);
+            if at < since || at > now.0 || tool.is_some_and(|tool| tool != by) {
                 continue;
             }
             let one = seen.entry(sign.to_string()).or_default();
             one.agents.insert(agent.to_string());
+            one.tools.insert(by.to_string());
             one.projects.insert(of.to_string());
             if of == project {
                 one.here.insert(agent.to_string());
@@ -282,7 +349,8 @@ pub fn known(local: &Path, project: &str, now: Time) -> Vec<Known> {
         .filter(|(_, one)| one.here.len() >= OFTEN || one.projects.len() >= OFTEN)
         .map(|(sign, one)| {
             let everywhere = one.projects.len() >= OFTEN;
-            Known { sign, agents: if everywhere { one.agents.len() } else { one.here.len() } }
+            let agents = if everywhere { one.agents.len() } else { one.here.len() };
+            Known { sign, agents, tools: one.tools }
         })
         .collect();
     known.retain(|one| !is_ordinary(&one.sign));
@@ -329,7 +397,7 @@ mod tests {
         }
 
         fn agent(&self, name: &str) -> Agent {
-            Agent { name: name.into(), record: self.0.join(format!("{name}.jsonl")) }
+            Agent { tool: CLAUDE, name: name.into(), record: self.0.join(format!("{name}.jsonl")) }
         }
 
         fn fails(&self, agent: &Agent, id: &str, error: &str) {
@@ -354,22 +422,26 @@ mod tests {
         for (i, name) in ["a", "b", "c"].iter().enumerate() {
             let agent = place.agent(name);
             place.fails(&agent, "t1", &format!("fatal: '/w/{name}' already exists"));
-            let failed = listen(&place.0, &agent, "atlas", NOW).unwrap();
+            let failed = listen(&place.0, &agent, "atlas", NOW).remove(0);
             assert_eq!(failed.agents, 0, "agent {i}: not yet one that keeps happening");
         }
         assert_eq!(
-            known(&place.0, "atlas", NOW),
-            [Known { sign: "fatal: … already exists".into(), agents: 3 }]
+            known(&place.0, "atlas", None, NOW),
+            [Known {
+                sign: "fatal: … already exists".into(),
+                agents: 3,
+                tools: BTreeSet::from([CLAUDE.to_string()])
+            }]
         );
-        assert!(known(&place.0, "borealis", NOW).is_empty(), "it is atlas's own");
-        assert!(known(&place.0, "atlas", Time(NOW.0 + 8 * DAY)).is_empty(), "and of these days");
+        assert!(known(&place.0, "borealis", None, NOW).is_empty(), "it is atlas's own");
+        assert!(known(&place.0, "atlas", None, Time(NOW.0 + 8 * DAY)).is_empty(), "and of these days");
 
         let fourth = place.agent("d");
         place.fails(&fourth, "t1", "fatal: '/w/other' already exists");
-        assert_eq!(listen(&place.0, &fourth, "atlas", NOW).unwrap().agents, 3);
-        assert!(listen(&place.0, &fourth, "atlas", NOW).is_none(), "nothing new failed");
+        assert_eq!(listen(&place.0, &fourth, "atlas", NOW)[0].agents, 3);
+        assert!(listen(&place.0, &fourth, "atlas", NOW).is_empty(), "nothing new failed");
         place.fails(&fourth, "t2", "fatal: '/w/again' already exists");
-        assert!(listen(&place.0, &fourth, "atlas", NOW).is_none(), "it was told already");
+        assert!(listen(&place.0, &fourth, "atlas", NOW).is_empty(), "it was told already");
     }
 
     #[test]
@@ -380,13 +452,13 @@ mod tests {
             place.fails(&agent, "t1", "(eval):1: command not found: timeout");
             listen(&place.0, &agent, project, NOW);
         }
-        assert_eq!(known(&place.0, "delta", NOW).len(), 1);
+        assert_eq!(known(&place.0, "delta", None, NOW).len(), 1);
         for project in ["atlas", "borealis", "cobalt"] {
             let agent = place.agent(project);
             place.fails(&agent, "t2", "cat: /w/x: No such file or directory");
             listen(&place.0, &agent, project, NOW);
         }
-        assert_eq!(known(&place.0, "delta", NOW).len(), 1, "looking for a file is no mistake");
+        assert_eq!(known(&place.0, "delta", None, NOW).len(), 1, "looking for a file is no mistake");
     }
 
     #[test]
@@ -403,9 +475,9 @@ mod tests {
         ];
         let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
         fs::write(&agent.record, &text).unwrap();
-        assert!(listen(&place.0, &agent, "atlas", NOW).is_none());
+        assert!(listen(&place.0, &agent, "atlas", NOW).is_empty());
         place.fails(&agent, "t", error);
-        assert!(listen(&place.0, &agent, "atlas", NOW).is_some());
+        assert!(!listen(&place.0, &agent, "atlas", NOW).is_empty());
         let kept = fs::read_to_string(file_of(&place.0, NOW)).unwrap();
         assert_eq!(kept.lines().count(), 1);
         assert!(!kept.contains("hunter2"), "{kept}");
@@ -420,18 +492,58 @@ mod tests {
         place.fails(&agent, "t1", "fatal: '/w/a' already exists");
         let whole = fs::read_to_string(&agent.record).unwrap();
         fs::write(&agent.record, &whole[..whole.len() - 9]).unwrap();
-        assert!(listen(&place.0, &agent, "atlas", NOW).is_none());
+        assert!(listen(&place.0, &agent, "atlas", NOW).is_empty());
         fs::write(&agent.record, &whole).unwrap();
-        assert!(listen(&place.0, &agent, "atlas", NOW).is_some());
+        assert!(!listen(&place.0, &agent, "atlas", NOW).is_empty());
     }
 
     #[test]
     fn an_agent_within_a_session_has_a_record_of_its_own() {
         let input = json!({ "session_id": "s-1", "transcript_path": "/r/s-1.jsonl", "agent_id": "a9" });
-        let agent = Agent::of(&input).unwrap();
+        let agent = Agent::of(&input, Some(CLAUDE)).unwrap();
         assert_eq!(agent.name, "s-1.a9");
         assert_eq!(agent.record, Path::new("/r/s-1/subagents/agent-a9.jsonl"));
         let odd = json!({ "session_id": "../../x", "transcript_path": "/r/s-1.jsonl" });
-        assert!(Agent::of(&odd).is_none(), "a name never becomes a path");
+        assert!(Agent::of(&odd, None).is_none(), "a name never becomes a path");
+    }
+
+    #[test]
+    fn codex_is_heard_in_its_own_shape_and_apart() {
+        let place = Place::new("codex");
+        let name = "01a292f6-d7ae-7353-a918-ea71b32d0385";
+        let record = place.0.join(format!("rollout-2026-12-20T11-19-40-{name}.jsonl"));
+        let agent =
+            Agent::of(&json!({ "session_id": "s-1", "transcript_path": record }), Some(CODEX)).unwrap();
+        assert_eq!(agent.name, name);
+        let ran = |code: i64, said: &str| {
+            json!({ "type": "event_msg", "payload": { "type": "item_completed", "item": {
+                "type": "CommandExecution", "exit_code": code, "aggregated_output": said } } })
+        };
+        let refused = "Script failed\nWall time 0.1 seconds\nOutput:\n\nScript error:\nexec_command failed: CreateProcess { \
+             message: \"UnsupportedOperation(\\\"writable root /w/out contains symlink component /w; symlinked writable \
+             roots are not supported.\\\\nIf you trust it, set a key\\\")\" }";
+        let lines = [
+            ran(0, "error: only the words of one"),
+            ran(1, "error: the branch is not there"),
+            json!({ "type": "response_item", "payload": { "type": "custom_tool_call_output",
+                "output": [{ "type": "input_text", "text": refused }] } }),
+        ];
+        let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        let signs: Vec<_> = failures_of_codex(&text).iter().map(|e| fails::sign(e).unwrap()).collect();
+        assert_eq!(
+            signs,
+            [
+                "error: the branch is not there",
+                "… failed: writable root … contains symlink component …; symlinked writable roots are not supported."
+            ]
+        );
+        for agent in ["a", "b", "c"] {
+            let agent = Agent { tool: CODEX, name: agent.into(), record: record.clone() };
+            fs::write(&record, &text).unwrap();
+            listen(&place.0, &agent, "atlas", NOW);
+        }
+        assert_eq!(known(&place.0, "atlas", Some(CODEX), NOW).len(), 2);
+        assert!(known(&place.0, "atlas", Some(CLAUDE), NOW).is_empty(), "another tool fails in other ways");
+        assert_eq!(known(&place.0, "atlas", None, NOW).len(), 2, "a person sees all");
     }
 }

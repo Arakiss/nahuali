@@ -2,7 +2,8 @@
 //! agent without the agent having to remember to ask.
 //!
 //! - `nahuali hook session-start`: where this project stands, when a
-//!   session begins. Nothing when nothing is held.
+//!   session begins, and the lessons whose moment no command shows, by that
+//!   moment. Nothing when nothing is held.
 //! - `nahuali hook pre-tool`: the lessons whose moment is the command about
 //!   to run, once per session each. A lesson marked to stop refuses the
 //!   command that once; running it again goes through.
@@ -49,6 +50,9 @@ const PATIENCE: Duration = Duration::from_millis(2500);
 /// always all there. A card on the board takes about 250 bytes: this is
 /// what eight of them take.
 const BRIEF: text::Budget = text::Budget { works: 8, bytes: 2048, decided: 3 };
+
+/// How many bytes the moments no command shows take there: about twenty.
+const MOMENTS: usize = 2048;
 
 /// The shape a tool asks a hook in and takes its answer in.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -198,7 +202,7 @@ fn run(kind: &str, input: &Value, tool: Option<&str>) -> Option<String> {
     }
     let me = crate::me_at(&home);
     let local = home.join("local");
-    let agent = (shape == Tool::Claude).then(|| heard::Agent::of(input)).flatten();
+    let agent = (shape == Tool::Claude).then(|| heard::Agent::of(input, tool)).flatten();
     // Lessons are told once to each agent, not once to all of a session.
     let told_to = agent.as_ref().map(|a| a.name().to_string()).or_else(|| given.session.clone());
     let begins = matches!(kind, "session-start" | "subagent-start");
@@ -225,15 +229,15 @@ fn run(kind: &str, input: &Value, tool: Option<&str>) -> Option<String> {
             if compacted && let Some(who) = &told_to {
                 forgot(&local, who);
             }
-            session_start(&mind, &project, &me, &local, compacted).map(|said| starting(shape, said))
+            session_start(&mind, &project, &me, &local, compacted, tool).map(|said| starting(shape, said))
         }
         "subagent-start" => {
-            let said = failing(&mind, &project, &local)?;
+            let said = failing(&mind, &project, &local, tool)?;
             Some(between(shape, "SubagentStart", format!("nahuali · {said}")))
         }
         "pre-tool" => {
             let now = Time::from_millis(env::now_ms());
-            let failed = agent.and_then(|agent| heard::listen(&local, &agent, &project, now));
+            let failed = agent.map(|agent| heard::listen(&local, &agent, &project, now)).unwrap_or_default();
             pre_tool(mind, &project, &given, me, tool, shape, &local, told_to, failed)
         }
         "prompt" => {
@@ -273,14 +277,14 @@ fn since_compacted(local: &Path, who: &str) -> Time {
 }
 
 /// What keeps going wrong here, for whoever starts.
-fn failing(mind: &Mind<Remote>, project: &str, local: &Path) -> Option<String> {
-    let mut known = heard::known(local, project, Time::from_millis(env::now_ms()));
+fn failing(mind: &Mind<Remote>, project: &str, local: &Path, tool: Option<&str>) -> Option<String> {
+    let mut known = heard::known(local, project, tool, Time::from_millis(env::now_ms()));
     known.truncate(heard::SAID);
     if known.is_empty() {
         return None;
     }
     crate::uses::count("failing", known.len());
-    let list = text::failing(mind.state(), Scope::Project(project), &known);
+    let list = text::failing(mind.state(), Scope::Project(project), &known, false);
     Some(format!("these failures keep stopping agents here, in the last 7 days. Do not repeat them\n{list}"))
 }
 
@@ -290,6 +294,7 @@ fn session_start(
     me: &str,
     local: &Path,
     compacted: bool,
+    tool: Option<&str>,
 ) -> Option<String> {
     let now = Time::from_millis(env::now_ms());
     let report = text::Report {
@@ -311,8 +316,12 @@ fn session_start(
     // After a compaction, what this session itself wrote down, whole: the
     // conversation it came from is gone.
     let own = compacted.then(|| report.own()).flatten();
-    let failing = failing(mind, project, local).map(|f| format!("nahuali · {f}"));
-    let said: Vec<String> = [board, own, failing].into_iter().flatten().collect();
+    let failing = failing(mind, project, local, tool).map(|f| format!("nahuali · {f}"));
+    // Lessons for everywhere alone say nothing of a project that holds nothing.
+    let held = board.is_some()
+        || report.state.lessons(report.scope).iter().any(|l| !l.everywhere && l.marks.project == project);
+    let moments = held.then(|| report.moments(MOMENTS)).flatten().map(|m| format!("nahuali · {m}"));
+    let said: Vec<String> = [board, own, moments, failing].into_iter().flatten().collect();
     (!said.is_empty()).then(|| said.join("\n\n"))
 }
 
@@ -326,7 +335,7 @@ fn pre_tool(
     shape: Tool,
     local: &Path,
     told_to: Option<String>,
-    failed: Option<heard::Failed>,
+    failed: Vec<heard::Failed>,
 ) -> Option<String> {
     let doing = match &given.command {
         Some(command) => command.clone(),
@@ -343,28 +352,29 @@ fn pre_tool(
     };
     let (said, names, marks, stops) = {
         // What has just gone wrong: a lesson about it, or that it keeps on.
-        let after: Vec<&nahuali_core::Lesson> = failed.as_ref().map_or_else(Vec::new, |failed| {
-            let about = mind.state().about_failure(Scope::Project(project), &failed.error);
-            about.into_iter().filter(|l| new(l)).take(2).collect()
-        });
-        let mut before = String::new();
-        if let Some(failed) = &failed {
-            if !after.is_empty() {
-                before.push_str("nahuali · learned before, about what has just failed\n");
-                for lesson in &after {
-                    before.push_str(&text::lesson_block(lesson, &[], None, now));
-                }
-            } else if failed.agents > 0
-                && mind.state().about_failure(Scope::Project(project), &failed.error).is_empty()
-            {
-                crate::uses::count("again", 1);
-                before.push_str(&format!(
-                    "nahuali · what has just failed also stopped {} other agents in the last 7 days, and nobody left \
-                     how to avoid it: \"{}\". If you find out: nahuali learn \"WHAT TO DO INSTEAD\" --fails \"WORDS OF \
-                     THE ERROR\" (--everywhere if it is not about this project)\n",
-                    failed.agents, failed.sign
-                ));
+        let about =
+            |failed: &heard::Failed| mind.state().about_failure(Scope::Project(project), &failed.error);
+        let mut after: Vec<&nahuali_core::Lesson> = Vec::new();
+        for lesson in failed.iter().flat_map(about).filter(|l| new(l)) {
+            if after.len() < 2 && !after.iter().any(|l| l.id == lesson.id) {
+                after.push(lesson);
             }
+        }
+        let again = failed.iter().find(|f| f.agents > 0 && about(f).is_empty());
+        let mut before = String::new();
+        if !after.is_empty() {
+            before.push_str("nahuali · learned before, about what has just failed\n");
+            for lesson in &after {
+                before.push_str(&text::lesson_block(lesson, &[], None, now));
+            }
+        } else if let Some(failed) = again {
+            crate::uses::count("again", 1);
+            before.push_str(&format!(
+                "nahuali · what has just failed also stopped {} other agents in the last 7 days, and nobody left \
+                 how to avoid it: \"{}\". If you find out: nahuali learn \"WHAT TO DO INSTEAD\" --fails \"WORDS OF \
+                 THE ERROR\" (--everywhere if it is not about this project)\n",
+                failed.agents, failed.sign
+            ));
         }
         let applies: Vec<_> = crate::more::told(&mind, project, &doing, false)
             .into_iter()

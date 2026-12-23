@@ -1963,6 +1963,7 @@ fn what_keeps_failing_is_learned_without_anyone_writing_it_down() {
     // When it happens to it all the same, it is told once, and how to leave
     // what avoids it.
     record_failure(&record("s4"), "t1", "Exit code 128\nfatal: '/w/s4' already exists");
+    record_failure(&record("s4"), "t9", "error: something of this one time alone");
     let said = claude(&desk, "pre-tool", "s4", none.clone());
     assert!(said.contains("stopped 3 other agents") && said.contains("--fails"), "{said}");
     assert_eq!(claude(&desk, "pre-tool", "s4", none.clone()), "", "once");
@@ -1973,7 +1974,7 @@ fn what_keeps_failing_is_learned_without_anyone_writing_it_down() {
     assert!(learned.contains("is told after something fails with"), "{learned}");
     let failing = desk.run(&["failing"]).ok();
     assert!(
-        failing.contains("4 agents") && failing.contains("Name the worktree after the branch"),
+        failing.contains("4 agents of claude-code") && failing.contains("Name the worktree after the branch"),
         "{failing}"
     );
     record_failure(&record("s5"), "t1", "fatal: '/w/s5' already exists");
@@ -2014,4 +2015,29 @@ fn after_a_compaction_an_agent_is_given_back_what_it_wrote_and_what_it_was_told(
         "it can no longer read it"
     );
     assert_eq!(claude(&desk, "pre-tool", "s1", up), "", "once again");
+}
+
+#[test]
+fn a_lesson_no_command_shows_is_listed_by_its_moment_when_a_session_starts() {
+    let desk = Desk::new("moments");
+    let said = desk.run(&["learn", "Look at it in both themes", "--moment", "when changing colours"]).ok();
+    assert!(said.contains("no command is marked"), "{said}");
+    let said = desk.run(&["learn", "Back up first", "--when", "migrate up"]).ok();
+    assert!(!said.contains("no command is marked"), "{said}");
+    desk.run(&["learn", "Name it after the branch", "--fails", "fatal already exists"]).ok();
+    let none = serde_json::json!({});
+    let begins = claude(&desk, "session-start", "s1", none.clone());
+    assert!(begins.contains("when changing colours") && begins.contains("nahuali show"), "{begins}");
+    assert!(!begins.contains("both themes"), "its moment, not the whole of it: {begins}");
+    assert!(!begins.contains("migrate up") && !begins.contains("already exists"), "{begins}");
+
+    // However many there are, the start of a session stays short.
+    for i in 0..60 {
+        let moment =
+            format!("when drawing the slice number {i} of the great map of the atlas, with all its borders");
+        desk.run(&["learn", &format!("Rule {i}"), "--moment", &moment]).ok();
+    }
+    let begins = claude(&desk, "session-start", "s2", none);
+    assert!(begins.len() < 3000 && begins.contains(" more · `nahuali lessons`"), "{} {begins}", begins.len());
+    assert!(begins.contains("number 59") && !begins.contains("number 3 "), "the newest: {begins}");
 }
