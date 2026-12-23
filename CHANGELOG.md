@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-23
+
 It learns from what goes wrong without anyone writing it down. Over 28 days
 of real work, 48% of the commands that failed did so in a way that had
 already stopped three other agents.
@@ -161,7 +163,8 @@ arm64.
 - **Releases:** a version is cut, built and published by itself when a change
   that a user meets lands on `main`.
 
-[Unreleased]: https://github.com/Arakiss/nahuali/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/Arakiss/nahuali/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/Arakiss/nahuali/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Arakiss/nahuali/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Arakiss/nahuali/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Arakiss/nahuali/compare/v0.1.1...v0.2.0
