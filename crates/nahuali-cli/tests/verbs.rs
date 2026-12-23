@@ -673,7 +673,7 @@ fn a_hook_does_not_wait_for_the_memory_to_wake() {
 }
 
 #[test]
-fn recall_finds_what_holds_every_word_and_says_so_when_nothing_does() {
+fn recall_answers_a_question_and_says_so_when_nothing_does() {
     let desk = Desk::new("recall");
     desk.run(&["update", "importer", "--line", "reads the three export formats"]).ok();
     desk.run(&[
@@ -689,14 +689,16 @@ fn recall_finds_what_holds_every_word_and_says_so_when_nothing_does() {
     desk.run(&["learn", "Exports from 2019 lack a header", "--moment", "before parsing old exports"]).ok();
 
     let audit = desk.run(&["recall", "audit"]).ok();
-    assert!(audit.starts_with("atlas · 2 things known about \"audit\"\n"), "{audit}");
+    assert!(audit.starts_with("atlas · known about \"audit\": 2 things\n"), "{audit}");
     let roots = desk.run(&["recall", "exporting formats"]).ok();
     assert!(roots.contains("work:atlas/importer"), "a word finds its other forms: {roots}");
     assert!(desk.run(&["recall", "decision"]).ok().contains("decisión"), "and its accents");
-    assert_eq!(
-        desk.run(&["recall", "audit kubernetes"]).ok(),
-        "atlas · nothing known about \"audit kubernetes\"\n"
+    let some = desk.run(&["recall", "when is the audit of the importer and of kubernetes?"]).ok();
+    assert!(
+        some.starts_with("atlas · nothing holds every word of") && some.contains("holds audit, importer"),
+        "what holds some of the words is offered, and says which: {some}"
     );
+    assert_eq!(desk.run(&["recall", "kubernetes"]).ok(), "atlas · nothing known about \"kubernetes\"\n");
     assert_eq!(desk.run(&["recall", "the of"]).ok(), "atlas · nothing known about \"the of\"\n");
 
     let elsewhere = desk.run(&["recall", "audit", "--all", "--project", "borealis"]).ok();
@@ -723,7 +725,7 @@ fn recall_finds_what_holds_every_word_and_says_so_when_nothing_does() {
     // What can be searched is rebuilt from the events when a keeper starts.
     desk.run(&["stop"]).ok();
     assert!(
-        desk.run(&["recall", "audit"]).ok().starts_with("atlas · 1 thing known"),
+        desk.run(&["recall", "audit"]).ok().starts_with("atlas · known about \"audit\": 1 thing"),
         "the private note is gone, the other is found again"
     );
 }
@@ -902,7 +904,7 @@ fn a_mark_of_one_word_is_said_to_come_often_and_the_most_told_come_first() {
 
 #[test]
 fn the_database_itself_keeps_reach_and_forgets_what_is_gone() {
-    let desk = Desk::new("index");
+    let desk = Desk::with_meaning("index");
     desk.run(&["note", "The audit is on the 20th"]).ok();
     desk.run(&["note", "The audit fee is 4000", "--private"]).ok();
     desk.run(&["learn", "Audit the exports first", "--moment", "before an audit"]).ok();
@@ -912,9 +914,14 @@ fn the_database_itself_keeps_reach_and_forgets_what_is_gone() {
     assert_eq!(keys(&["--all", "--project", "borealis"]), 2, "the private note never leaves the database");
     assert_eq!(keys(&["--project", "borealis"]), 0, "and nothing of atlas reaches borealis unasked");
 
-    let fee = desk.run(&["recall", "fee", "--keys"]).ok();
-    desk.run(&["forget", fee.trim(), "it changed"]).ok();
-    assert_eq!(desk.run(&["recall", "fee", "--keys"]).ok(), "", "what was forgotten is no longer indexed");
+    let fee: serde_json::Value = serde_json::from_str(&desk.run(&["recall", "fee", "--json"]).ok()).unwrap();
+    let fee = fee["found"][0]["key"].as_str().unwrap().to_string();
+    assert!(desk.run(&["recall", "fee", "--keys"]).ok().contains(&fee));
+    desk.run(&["forget", &fee, "it changed"]).ok();
+    assert!(
+        !desk.run(&["recall", "fee", "--keys"]).ok().contains(&fee),
+        "what was forgotten is no longer in the index"
+    );
     assert_eq!(keys(&[]), 2);
 }
 
@@ -929,6 +936,19 @@ fn the_names_of_the_works_share_one_column() {
 }
 
 #[test]
+fn what_a_card_said_before_can_be_asked_for() {
+    let desk = Desk::new("the-past");
+    desk.run(&["update", "parser", "--line", "the vendor sandbox rejects certificates"]).ok();
+    desk.run(&["update", "parser", "--line", "shipped", "--status", "done"]).ok();
+    let said = desk.run(&["recall", "why was the vendor sandbox failing"]).ok();
+    assert!(
+        said.contains("work:atlas/parser") && said.contains("done · shipped"),
+        "what is true now: {said}"
+    );
+    assert!(said.contains("it said, ") && said.contains("rejects certificates"), "and what was: {said}");
+}
+
+#[test]
 fn what_is_said_in_other_words_is_found_and_said_to_be_a_likeness() {
     let desk = Desk::with_meaning("near");
     desk.run(&["note", "The audit is on the 20th"]).ok();
@@ -938,18 +958,15 @@ fn what_is_said_in_other_words_is_found_and_said_to_be_a_likeness() {
     let other_words = desk.run(&["recall", "inspection"]).ok();
     assert!(
         other_words
-            .starts_with("atlas · nothing holds the words \"inspection\"; 2 things are close in meaning\n"),
+            .starts_with("atlas · nothing holds every word of \"inspection\"; close to it: 2 things\n"),
         "{other_words}"
     );
-    assert!(other_words.contains("CLOSE IN MEANING (not the same words; judge them)"), "{other_words}");
+    assert!(other_words.contains("CLOSE (some of the words, or other words; judge them)"), "{other_words}");
     assert!(other_words.contains("alike") && !other_words.contains("Lunch"), "{other_words}");
 
     let same_words = desk.run(&["recall", "audit"]).ok();
-    assert!(same_words.starts_with("atlas · 2 things known about \"audit\"\n"), "{same_words}");
-    assert!(
-        !same_words.contains("CLOSE IN MEANING"),
-        "what the words found is not offered twice: {same_words}"
-    );
+    assert!(same_words.starts_with("atlas · known about \"audit\": 2 things\n"), "{same_words}");
+    assert!(!same_words.contains("CLOSE ("), "what the words found is not offered twice: {same_words}");
 
     let elsewhere = desk.run(&["recall", "inspection", "--all", "--project", "borealis"]).ok();
     assert!(
@@ -965,7 +982,7 @@ fn what_is_said_in_other_words_is_found_and_said_to_be_a_likeness() {
         1,
         "the private note never leaves the database: {from_elsewhere}"
     );
-    assert!(from_elsewhere.starts_with("near note:"), "{from_elsewhere}");
+    assert!(from_elsewhere.starts_with("note:"), "{from_elsewhere}");
 
     let json: serde_json::Value =
         serde_json::from_str(&desk.run(&["recall", "inspection", "--json"]).ok()).unwrap();
@@ -1001,7 +1018,7 @@ fn without_a_model_there_are_words_and_nothing_pretends_otherwise() {
     let desk = Desk::new("no-model");
     desk.run(&["note", "The audit is on the 20th"]).ok();
     assert_eq!(desk.run(&["recall", "inspection"]).ok(), "atlas · nothing known about \"inspection\"\n");
-    assert!(desk.run(&["recall", "audit"]).ok().starts_with("atlas · 1 thing known"));
+    assert!(desk.run(&["recall", "audit"]).ok().starts_with("atlas · known about \"audit\": 1 thing"));
     assert!(desk.run(&["where"]).ok().contains("meaning  off: words only"));
 }
 
@@ -1141,7 +1158,7 @@ fn a_team_shares_one_memory_and_the_server_keeps_each_to_their_reach() {
         "{seen}"
     );
     assert!(!seen.contains("notebook"), "what ada wrote before joining stayed on her machine: {seen}");
-    assert!(bob.run(&["recall", "audit"]).ok().starts_with("atlas · 1 thing known"));
+    assert!(bob.run(&["recall", "audit"]).ok().starts_with("atlas · known about \"audit\": 1 thing"));
     assert_eq!(
         bob.run(&["recall", "salaries"]).ok(),
         "atlas · nothing known about \"salaries\"\n",
@@ -1149,9 +1166,9 @@ fn a_team_shares_one_memory_and_the_server_keeps_each_to_their_reach() {
     );
     assert!(
         ada.run(&["recall", "salaries"]).ok().contains("only")
-            || ada.run(&["recall", "salaries"]).ok().starts_with("atlas · 1 thing known")
+            || ada.run(&["recall", "salaries"]).ok().starts_with("atlas · known about \"salaries\": 1 thing")
     );
-    assert_eq!(bob.run(&["recall", "salaries", "--keys"]).ok(), "", "not even into the index on his machine");
+    assert!(!bob.run(&["export"]).ok().contains("salaries"), "nor does it reach his machine at all");
     let hers = ada.run(&["status"]).ok();
     assert!(hers.contains("for bob"), "ada sees that the question waits on bob: {hers}");
 
@@ -1820,10 +1837,14 @@ fn recall_says_how_many_there_are_and_not_only_how_many_it_shows() {
     }
     let said = desk.run(&["recall", "importer"]).ok();
     assert!(
-        said.starts_with("atlas · 8 of 12 things known about \"importer\" · `--limit 12` shows more\n"),
+        said.starts_with("atlas · known about \"importer\": 8 of 12 things · `--limit 12` shows more\n"),
         "{said}"
     );
-    assert!(desk.run(&["recall", "importer", "--limit", "12"]).ok().starts_with("atlas · 12 things known"));
+    assert!(
+        desk.run(&["recall", "importer", "--limit", "12"])
+            .ok()
+            .starts_with("atlas · known about \"importer\": 12 things")
+    );
 }
 
 #[test]

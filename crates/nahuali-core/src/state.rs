@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::event::{Actor, Event, Status, Sure, What};
 use crate::id;
+use crate::rank::{self, Texts};
 use crate::time::Time;
 use crate::words::{self, Doing};
 
@@ -189,6 +190,32 @@ impl Thing {
         text
     }
 }
+
+/// Something held that answers a question, and why it is offered.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Answer {
+    pub thing: Thing,
+    /// Whether it holds every word asked for.
+    pub every: bool,
+    /// The words of the question it holds.
+    pub holds: Vec<String>,
+    /// How much of the question that is, from 0 to 1: a rare word counts more.
+    pub share: f64,
+    /// How alike a model finds it, when there is one.
+    pub alike: Option<f64>,
+    /// What the card said then, when that and not what it says now is what
+    /// answers.
+    pub before: Option<Change>,
+}
+
+/// How much of a question a text must hold to be offered without holding
+/// all of it, each word counting for how rare it is. Of 91 questions agents
+/// asked in 27 days of work, what held less than this was about something else.
+const ENOUGH: f64 = 0.4;
+
+/// What a card said before has to answer this much better than what it says
+/// now to be offered in its place.
+const BETTER: f64 = 1.25;
 
 /// Where a piece of work stands, counting what waits on the person.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -605,22 +632,75 @@ impl State {
         things
     }
 
-    /// What is known about something, without an index: the things that
-    /// hold every term asked for, the newest first. An empty answer is a
-    /// correct one. Whoever has a database asks it instead.
-    pub fn recall(&self, scope: Scope<'_>, about: &str) -> Vec<Thing> {
-        let wanted = words::terms(about);
-        if wanted.is_empty() {
-            return Vec::new();
+    /// What is known about something. First what holds every word asked
+    /// for; then what holds enough of them, or is close in meaning, each
+    /// group best first. An empty answer is a correct one.
+    ///
+    /// `near` is what a model finds alike, by the key of each thing: every
+    /// one it knows of, however little alike. `line` is how alike a thing
+    /// has to be to be offered for that alone.
+    pub fn answers(
+        &self,
+        scope: Scope<'_>,
+        question: &str,
+        near: &[(String, f64)],
+        line: f64,
+    ) -> Vec<Answer> {
+        let things: Vec<Thing> =
+            self.things().into_iter().filter(|t| scope.reaches(&t.marks, t.everywhere)).collect();
+        // What each thing says now, and after them what the cards said before.
+        let mut before: Vec<(usize, &Change)> = Vec::new();
+        for (i, thing) in things.iter().enumerate() {
+            let card = thing.key.strip_prefix("work:").and_then(|key| key.split_once('/'));
+            let Some(work) = card.and_then(|(project, slug)| self.work(project, slug)) else { continue };
+            let past = work.history.len().saturating_sub(1);
+            before.extend(work.history[..past].iter().map(|change| (i, change)));
         }
-        let mut found: Vec<Thing> = self
-            .things()
-            .into_iter()
-            .filter(|t| scope.reaches(&t.marks, t.everywhere))
-            .filter(|t| wanted.is_subset(&words::terms(&t.text())))
-            .collect();
-        found.sort_by_key(|t| (std::cmp::Reverse(t.marks.at), t.key.clone()));
-        found
+        // A thing is also found by its name: `k3f9q2`.
+        let named =
+            |t: &Thing| format!("{}\n{}", t.key.rsplit([':', '/']).next().unwrap_or_default(), t.text());
+        let now = things.iter().map(named);
+        let then = before.iter().map(|(i, change)| format!("{} {}", things[*i].title, change.what));
+        // One hit for each thing: what it says, or what it said when that
+        // answers clearly better.
+        let mut hits: BTreeMap<usize, (rank::Hit, Option<&Change>)> = BTreeMap::new();
+        let mut found = Texts::new(now.chain(then)).ask(question);
+        found.sort_by_key(|hit| hit.text);
+        for mut hit in found {
+            let past = hit.text.checked_sub(things.len()).map(|i| before[i]);
+            hit.text = past.map_or(hit.text, |(thing, _)| thing);
+            let better = hits.get(&hit.text).is_none_or(|(kept, change)| {
+                let least = if change.is_none() { kept.score * BETTER } else { kept.score };
+                (hit.every, hit.score) > (kept.every, least) && (hit.every || !kept.every)
+            });
+            if better {
+                hits.insert(hit.text, (hit, past.map(|(_, change)| change)));
+            }
+        }
+        let place: BTreeMap<&str, usize> =
+            things.iter().enumerate().map(|(i, t)| (t.key.as_str(), i)).collect();
+        let near: BTreeMap<usize, f64> =
+            near.iter().filter_map(|(key, alike)| Some((*place.get(key.as_str())?, *alike))).collect();
+        let mut plain: Vec<rank::Hit> = hits.values().map(|(hit, _)| hit.clone()).collect();
+        plain.sort_by(|a, b| b.score.total_cmp(&a.score));
+        let order = rank::join(&plain, &near.iter().map(|(i, alike)| (*i, *alike)).collect::<Vec<_>>());
+        let mut answers: Vec<(f64, Answer)> = Vec::new();
+        for (i, score) in order {
+            let hit = hits.remove(&i);
+            let alike = near.get(&i).copied();
+            let share = hit.as_ref().map_or(0.0, |(hit, _)| hit.share);
+            if share < ENOUGH && alike.is_none_or(|alike| alike < line) {
+                continue;
+            }
+            let (every, holds, change) =
+                hit.map_or((false, Vec::new(), None), |(hit, change)| (hit.every, hit.holds, change));
+            let thing = things[i].clone();
+            answers.push((score, Answer { thing, every, holds, share, alike, before: change.cloned() }));
+        }
+        answers.sort_by(|(a, x), (b, y)| {
+            y.every.cmp(&x.every).then(b.total_cmp(a)).then(y.thing.marks.at.cmp(&x.thing.marks.at))
+        });
+        answers.into_iter().map(|(_, answer)| answer).collect()
     }
 
     /// The past of a lesson, oldest first.

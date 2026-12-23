@@ -7,10 +7,8 @@
 //! Two tables. `event` is the memory: every event, added and never changed,
 //! kept whole as the line it was written as and with its marks as fields.
 //! `thing` is derived from it and can be thrown away: one record per card,
-//! ask, decision, lesson and note as they stand now, with a full-text index
-//! over their words. It is what `recall` searches. When a model is installed
-//! each thing also carries a vector, so what is said in other words can be
-//! found too. `vector` remembers the vectors already computed, by the text
+//! ask, decision, lesson and note as they stand now, with a vector when a
+//! model is installed, so what is said in other words can be found too. `vector` remembers the vectors already computed, by the text
 //! they are of, so a keeper that starts again computes only what is new.
 //!
 //! A keeper closes the database before it leaves. The database writes first
@@ -18,7 +16,7 @@
 //! just ends leaves the whole log for the next one to read.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -46,24 +44,26 @@ const IDLE: u64 = 600;
 /// How many things are written to the index in one transaction.
 const INDEXED_AT_ONCE: usize = 100;
 
-/// Words are split where letters end, lower-cased, stripped of accents and
-/// cut to their English root, so `worktrees` finds `worktree` and
-/// `decision` finds `decisión`.
+/// And how many events.
+const WRITTEN_AT_ONCE: usize = 500;
+
+/// Until 0.3.0 the words of each thing were searched here too, by an index
+/// that wanted every one of them. They are weighed by the core now.
 const SCHEMA: &str = "
 DEFINE TABLE IF NOT EXISTS event SCHEMALESS;
 DEFINE INDEX IF NOT EXISTS event_project ON event FIELDS project;
 DEFINE INDEX IF NOT EXISTS event_at ON event FIELDS at;
-DEFINE ANALYZER IF NOT EXISTS words TOKENIZERS class FILTERS lowercase, ascii, snowball(english);
 DEFINE TABLE IF NOT EXISTS thing SCHEMALESS;
 DEFINE INDEX IF NOT EXISTS thing_key ON thing FIELDS key;
-DEFINE INDEX IF NOT EXISTS thing_text ON thing FIELDS text FULLTEXT ANALYZER words BM25;
+REMOVE INDEX IF EXISTS thing_text ON thing;
+REMOVE ANALYZER IF EXISTS words;
 DEFINE TABLE IF NOT EXISTS vector SCHEMALESS;
 DEFINE INDEX IF NOT EXISTS vector_of ON vector FIELDS of;
 ";
 
 /// How `thing` is made. A keeper that finds an index made another way makes
 /// it again; with the same one, it writes only what changed since.
-const INDEX: u64 = 1;
+const INDEX: u64 = 2;
 
 /// The database being written while a memory is compacted, and the one it
 /// takes the place of.
@@ -323,6 +323,50 @@ impl Keeper {
         Ok(true)
     }
 
+    /// Keep many events that come together, from an export or from another
+    /// machine: those already held are passed over, and what can be searched
+    /// for is brought up to them once, at the end. Returns how many were new
+    /// and how many could not be read or were refused.
+    async fn keep_all<'a>(&self, lines: impl Iterator<Item = &'a str>) -> Result<(usize, usize), String> {
+        let (mut new, mut bad) = (0, 0);
+        if self.member.is_some() {
+            // A team's server says of each line whether it takes it.
+            for line in lines {
+                match self.keep(line).await {
+                    Ok(kept) => new += usize::from(kept),
+                    Err(_) => bad += 1,
+                }
+            }
+            return Ok((new, bad));
+        }
+        let mut held = self.held.lock().await;
+        let mut known: HashSet<String> = held.events.iter().map(|e| e.id.clone()).collect();
+        let mut fresh: Vec<(Event, String)> = Vec::new();
+        for line in lines {
+            let line = without_command(line);
+            match Event::read(&line) {
+                Line::Event(event) if known.insert(event.id.clone()) => {
+                    fresh.push((*event, line.into_owned()))
+                }
+                Line::Event(_) => {}
+                _ => bad += 1,
+            }
+        }
+        for handful in fresh.chunks(WRITTEN_AT_ONCE) {
+            put(&self.events, None, handful).await?;
+        }
+        new += fresh.len();
+        held.seen += new;
+        for (event, line) in fresh {
+            held.lines.insert(event.id.clone(), (shown_in(&line), line));
+            held.events.push(event);
+        }
+        if new > 0 {
+            self.index(&mut held).await?;
+        }
+        Ok((new, bad))
+    }
+
     /// Bring `thing` in line with the events: write what changed, remove
     /// what is no longer held.
     async fn index(&self, held: &mut Held) -> Result<(), String> {
@@ -351,27 +395,26 @@ impl Keeper {
             if held.indexed.get(&thing.key) == Some(&shape) {
                 continue;
             }
-            changed.push((thing, words, vector, shape));
+            changed.push((thing, vector, shape));
         }
         // A query is a transaction of its own: one thing at a time, making
         // the index again would take seconds.
         for handful in changed.chunks(INDEXED_AT_ONCE) {
             let mut query = String::from("BEGIN TRANSACTION;");
-            for (i, (_, _, vector, _)) in handful.iter().enumerate() {
+            for (i, (_, vector, _)) in handful.iter().enumerate() {
                 query.push_str(&format!(
                     "DELETE thing WHERE key = $key{i}; \
-                     CREATE thing CONTENT {{ key: $key{i}, kind: $kind{i}, text: $text{i}, project: $project{i}, \
+                     CREATE thing CONTENT {{ key: $key{i}, kind: $kind{i}, project: $project{i}, \
                      private: $private{i}, everywhere: $everywhere{i}, at: <datetime> $at{i}, \
                      shape: $shape{i}, vec: {vector} }};"
                 ));
             }
             query.push_str("COMMIT TRANSACTION;");
             let mut query = self.db.query(query);
-            for (i, (thing, words, _, shape)) in handful.iter().enumerate() {
+            for (i, (thing, _, shape)) in handful.iter().enumerate() {
                 query = query
                     .bind((format!("key{i}"), thing.key.clone()))
                     .bind((format!("kind{i}"), thing.kind))
-                    .bind((format!("text{i}"), words.clone()))
                     .bind((format!("project{i}"), thing.marks.project.clone()))
                     .bind((format!("private{i}"), thing.marks.private))
                     .bind((format!("everywhere{i}"), thing.everywhere))
@@ -470,7 +513,7 @@ impl Keeper {
             .query(query)
             .bind(("project", request["project"].as_str().unwrap_or_default().to_string()))
             .bind(("kind", request["kind"].as_str().unwrap_or_default().to_string()))
-            .bind(("limit", request["limit"].as_u64().unwrap_or(5).min(50)))
+            .bind(("limit", request["limit"].as_u64().unwrap_or(5).min(1000)))
             .await
             .map_err(text)?;
         let rows: Vec<Value> = answer.take(0).map_err(text)?;
@@ -577,11 +620,11 @@ impl Keeper {
                     Err(why) => json!({ "error": why }),
                 },
                 Some("take") => {
-                    let mut new = 0;
-                    for line in request["lines"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-                        new += usize::from(self.keep(line).await.unwrap_or(false));
+                    let lines = request["lines"].as_array().into_iter().flatten().filter_map(Value::as_str);
+                    match self.keep_all(lines).await {
+                        Ok((new, _)) => json!({ "new": new }),
+                        Err(why) => json!({ "error": why }),
                     }
-                    json!({ "new": new })
                 }
                 _ => json!({ "error": "this machine does not know that" }),
             };
@@ -616,9 +659,8 @@ impl Keeper {
         if !wanted.is_empty() {
             node::send(&mut stream, &cipher, &json!({ "op": "give", "ids": wanted })).await?;
             let given = node::receive(&mut stream, &cipher).await?;
-            for line in given["lines"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-                took += usize::from(self.keep(line).await.unwrap_or(false));
-            }
+            let lines = given["lines"].as_array().into_iter().flatten().filter_map(Value::as_str);
+            took = self.keep_all(lines).await?.0;
         }
         let lacking: Vec<&String> =
             mine.iter().filter(|(id, _)| !theirs.contains(*id)).map(|(_, line)| line).collect();
@@ -674,30 +716,6 @@ impl Keeper {
         self.index(&mut held).await
     }
 
-    /// The keys of the things that hold every word asked for, the best
-    /// match first. What the asker may not see is never among them.
-    async fn search(&self, request: &Value) -> Result<Vec<String>, String> {
-        let words = request["q"].as_str().unwrap_or_default().trim().to_string();
-        if words.is_empty() {
-            return Ok(Vec::new());
-        }
-        let reach = reach(request["scope"].as_str());
-        let query = format!(
-            "SELECT key, search::score(0) AS score, at FROM thing WHERE text @0@ $q AND {reach} \
-             ORDER BY score DESC, at DESC LIMIT $limit"
-        );
-        let mut answer = self
-            .db
-            .query(query)
-            .bind(("q", words))
-            .bind(("project", request["project"].as_str().unwrap_or_default().to_string()))
-            .bind(("limit", request["limit"].as_u64().unwrap_or(8).min(50)))
-            .await
-            .map_err(text)?;
-        let rows: Vec<Value> = answer.take(0).map_err(text)?;
-        Ok(rows.iter().filter_map(|row| row["key"].as_str().map(str::to_string)).collect())
-    }
-
     async fn answer(&self, request: &Value) -> Value {
         if request["stamp"].as_u64() != Some(self.stamp) {
             // A newer build is speaking: step aside and let it start its own.
@@ -710,7 +728,6 @@ impl Keeper {
                 Some(line) => self.keep(line).await.map(|new| json!({ "ok": true, "new": new })),
                 None => Err("append takes a line".to_string()),
             },
-            Some("search") => self.search(request).await.map(|keys| json!({ "ok": true, "keys": keys })),
             Some("near") => self
                 .near(request)
                 .await
@@ -766,12 +783,10 @@ async fn take_in(keeper: &Keeper, home: &Path) {
         .filter(|p| p.extension().is_some_and(|x| x == "jsonl"))
     {
         let Ok(bytes) = std::fs::read(&path) else { continue };
-        for line in String::from_utf8_lossy(&bytes).lines().filter(|l| !l.trim().is_empty()) {
-            match keeper.keep(line).await {
-                Ok(true) => new += 1,
-                Ok(false) => {}
-                Err(_) => bad += 1,
-            }
+        let lines = String::from_utf8_lossy(&bytes);
+        match keeper.keep_all(lines.lines().filter(|l| !l.trim().is_empty())).await {
+            Ok((kept, unread)) => (new, bad) = (new + kept, bad + unread),
+            Err(why) => eprintln!("{} was not taken in: {why}", path.display()),
         }
     }
     if new > 0 || bad > 0 {

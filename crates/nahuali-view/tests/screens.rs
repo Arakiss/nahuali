@@ -325,11 +325,11 @@ fn what_only_the_meaning_found_is_shown_apart_and_named_a_likeness() {
     let mut ui = ui(View::Recall);
     typed(&mut ui, "release");
     let found = src.recall("release");
-    let matches = found.iter().take_while(|f| f.alike.is_none()).count();
+    let matches = found.iter().take_while(|f| f.close.is_none()).count();
     assert!(matches >= 1 && matches < found.len(), "the sample holds both kinds");
     let body = said(&build(&src, &ui).body);
     assert!(body.contains(&format!("Found · {matches}")), "{body}");
-    assert!(body.contains("Close in meaning · 1 (not the same words)"), "{body}");
+    assert!(body.contains("Close · 1 (some of the words, or other words)"), "{body}");
     assert!(body.contains("0.71 alike"), "{body}");
 
     // The last row is the likeness: opened, it says how it was found.
@@ -338,7 +338,7 @@ fn what_only_the_meaning_found_is_shown_apart_and_named_a_likeness() {
     }
     ui.apply(Action::Open, &src);
     let open = said(&build(&src, &ui).body);
-    assert!(open.contains("Found by its meaning, not by its words"), "{open}");
+    assert!(open.contains("Not every word you asked for is in it: 0.71 alike"), "{open}");
     assert!(open.contains("who") && open.contains("how sure"), "it carries its marks: {open}");
 }
 

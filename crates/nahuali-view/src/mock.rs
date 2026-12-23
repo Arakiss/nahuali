@@ -6,7 +6,7 @@ use std::cell::RefCell;
 
 use crate::date::{Date, Stamp};
 use crate::source::{
-    Ask, Board, Change, Found, Lesson, Marks, Person, Sure, ViewSource, Who, Work, WorkStatus,
+    Ask, Board, Change, Close, Found, Lesson, Marks, Person, Sure, ViewSource, Who, Work, WorkStatus,
 };
 
 /// The mock's own person.
@@ -211,7 +211,7 @@ impl ViewSource for MockSource {
                     title: a.question.clone(),
                     detail,
                     marks: a.marks.clone(),
-                    alike: None,
+                    close: None,
                 });
             }
         }
@@ -223,7 +223,7 @@ impl ViewSource for MockSource {
                     title: w.title.clone(),
                     detail: vec![format!("{} · {}", w.status.word(), w.line)],
                     marks: w.marks.clone(),
-                    alike: None,
+                    close: None,
                 });
             }
         }
@@ -235,7 +235,7 @@ impl ViewSource for MockSource {
                     title: l.rule.clone(),
                     detail: vec![format!("when: {}", l.moment)],
                     marks: l.marks.clone(),
-                    alike: None,
+                    close: None,
                 });
             }
         }
@@ -248,7 +248,7 @@ impl ViewSource for MockSource {
                 title: w.title.clone(),
                 detail: vec![format!("{} · {}", w.status.word(), w.line)],
                 marks: w.marks.clone(),
-                alike: Some(71),
+                close: Some(Close { holds: Vec::new(), alike: Some(71) }),
             });
         }
         found

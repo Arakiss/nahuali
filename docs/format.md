@@ -174,17 +174,30 @@ out of what was kept before.
 
 ## What can be searched
 
-The table `thing` holds one record for each card, open ask, decision,
-lesson in force and note, as they stand now, with a full-text index over
-their words (lower case, accents folded, English roots, ranked by BM25).
-It is derived from the events: a keeper that starts compares it with them
-and writes only what differs, so it can never disagree with them for longer
-than one write.
+What can be asked for is every card, open ask, decision, lesson in force and
+note, as they stand now, and what each card said before. All of it is folded
+from the events each time; there is no index to disagree with them.
 
-`recall` returns the things that hold every word asked for, as far as the
-asker's reach goes: its own project and what is meant for every project,
-or with `--all` everything that is not private to another project. What
-was withdrawn, retired or forgotten is not there to be found.
+`recall` weighs each text by the words it shares with the question (BM25
+over passages of 120 words; lower case, accents folded, a light root for
+English and Spanish, and without the words a question is only asked with).
+It reaches as far as the asker does: its own project and what is meant for
+every project, or with `--all` everything that is not private to another
+project. What was withdrawn, retired or forgotten is not there to be found.
+
+| Offered | When |
+| --- | --- |
+| First | It holds every word asked for |
+| Then, as close, with the words it holds | It holds at least 0.4 of the question, each word counting for how rare it is |
+| Then, as close, with how alike it is | A model finds it at least 0.65 alike |
+
+Within each group the order is the sum of two scores: the words' score over
+the best one's, and how alike the model finds it, from 0.5 (nothing) to 0.8
+(all). What a card said before is offered in place of what it says now only
+when it answers a quarter better, and it is said to be the past.
+
+The order is measured on public data by `crates/nahuali-bench`: see
+[`benchmark.md`](benchmark.md).
 
 ## Meaning
 
@@ -193,16 +206,16 @@ parameters under `<home>/models` (220 MB; each file is checked against a
 pinned hash). The keeper loads it when it starts and runs it on the CPU.
 Nothing is sent anywhere.
 
-With it, each record of `thing` also carries `vec`, a vector of 384
-numbers for its words, and the table `vector` remembers every vector
+With it, the table `thing` holds one record for each thing with `vec`, a
+vector of 384 numbers for its words, and the table `vector` remembers every vector
 already computed by the text it is of, so a keeper that starts again
 computes only what is new. Vectors are derived: they are in no event and
 in no export, and deleting them loses nothing.
 
 A question is turned into a vector the same way and compared with every
 thing the asker may see, in the database, by cosine likeness. What is at
-least 0.65 alike is offered, after what the words found, apart from it,
-and named a likeness. `NAHUALI_NEAR` moves the line. The measurement
+least 0.65 alike is offered even when it shares no word, and is said to be
+a likeness. `NAHUALI_NEAR` moves the line. The measurement
 behind it is `cargo run --release -p nahuali-embed --example near`.
 
 For lessons, meaning is for whoever asks: `nahuali check` shows the

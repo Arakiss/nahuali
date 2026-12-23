@@ -14,9 +14,9 @@ use crate::env;
 /// How stale the board may be: agents write while the person looks.
 const FRESH: Duration = Duration::from_secs(1);
 
-/// What a database answers about a question: the keys of what holds its
-/// words, and the keys of what is only close in meaning with how alike.
-pub type Finder = Box<dyn Fn(&str) -> (Vec<String>, Vec<(String, f64)>)>;
+/// What a model finds alike to a question: the key of each thing it knows
+/// of, with how alike it is.
+pub type Finder = Box<dyn Fn(&str) -> Vec<(String, f64)>>;
 
 pub struct Live<J> {
     finder: Option<Finder>,
@@ -30,7 +30,7 @@ impl<J: Journal> Live<J> {
         Self { finder: None, mind: RefCell::new(mind), read: Cell::new(Instant::now()), person }
     }
 
-    /// Ask a database instead of looking through the events here.
+    /// Ask a model too, and not only the words.
     pub fn finding(mut self, finder: Finder) -> Self {
         self.finder = Some(finder);
         self
@@ -162,27 +162,29 @@ impl<J: Journal> ViewSource for Live<J> {
         self.refresh();
         let mind = self.mind.borrow();
         let state = mind.state();
-        let found = |t: nahuali_core::Thing, alike: Option<f64>| view::Found {
-            id: t.key.clone(),
-            kind: t.kind.to_string(),
-            title: t.title.clone(),
-            detail: t.detail.clone(),
-            marks: marks(&t.marks),
-            alike: alike.map(|a| (a * 100.0).round().clamp(0.0, 99.0) as u8),
-        };
+        let near = self.finder.as_ref().map(|finder| finder(about)).unwrap_or_default();
         // The person looking at their own memory sees all of it.
-        let Some(finder) = &self.finder else {
-            return state.recall(Scope::Everything, about).into_iter().map(|t| found(t, None)).collect();
-        };
-        let (keys, near) = finder(about);
-        let mut held: std::collections::HashMap<String, nahuali_core::Thing> =
-            state.things().into_iter().map(|t| (t.key.clone(), t)).collect();
-        let mut all: Vec<view::Found> =
-            keys.iter().filter_map(|k| held.remove(k)).map(|t| found(t, None)).collect();
-        all.extend(
-            near.into_iter().filter_map(|(key, alike)| held.remove(&key).map(|t| found(t, Some(alike)))),
-        );
-        all
+        let mut answers = state.answers(Scope::Everything, about, &near, crate::more::line());
+        answers.truncate(12);
+        let hundredths = |part: f64| (part * 100.0).round().clamp(0.0, 99.0) as u8;
+        answers
+            .into_iter()
+            .map(|a| {
+                let mut detail = a.thing.detail;
+                detail.extend(a.before.map(|b| format!("it said before: {}", b.what)));
+                view::Found {
+                    id: a.thing.key,
+                    kind: a.thing.kind.to_string(),
+                    title: a.thing.title,
+                    detail,
+                    marks: marks(&a.thing.marks),
+                    close: (!a.every).then(|| view::Close {
+                        holds: a.holds,
+                        alike: a.alike.filter(|alike| *alike >= 0.5).map(hundredths),
+                    }),
+                }
+            })
+            .collect()
     }
 
     fn history(&self, id: &str) -> Vec<view::Change> {
@@ -306,7 +308,7 @@ mod tests {
 
         let found = live.recall("ship flag");
         assert_eq!(found.len(), 1);
-        assert_eq!((found[0].kind.as_str(), found[0].alike), ("ask", None));
+        assert_eq!((found[0].kind.as_str(), found[0].close.is_none()), ("ask", true));
         assert!(live.recall("kubernetes").is_empty(), "an empty answer is a correct answer");
 
         live.answer(&board.asks[0].id, "Behind a flag.").unwrap();

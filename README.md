@@ -71,7 +71,7 @@ Every one of them carries the same four marks.
     </td>
     <td width="50%" valign="top">
       <img src="docs/screenshots/tui/recall-120x36.png" alt="The recall screen: a question typed at the top, one thing found by its words, and under it, apart, one thing close in meaning with how alike it is">
-      <br><sub>Asking the memory. What the words find comes first; what only the meaning finds is apart, and says so.</sub>
+      <br><sub>Asking the memory. What holds every word comes first; what is only close is apart, and says why.</sub>
     </td>
   </tr>
   <tr>
@@ -162,44 +162,55 @@ nahuali · learned before, and it applies to what you are about to do
 
 With `nahuali setup --hooks` this runs by itself before each command in Claude Code and in Codex. Anywhere else an agent asks: `nahuali check "what I am about to do"`.
 
-### Recall that can come back empty
+### Ask it a question
 
 ```sh
-nahuali note "The audit is on the 20th; the client sends the files a week before" --tag dates
-nahuali recall "audit"
+nahuali recall "why was the importer blocked by the vendor?"
 ```
 
 ```text
-atlas · 2 things known about "audit"
-  decision:n2kmb3  Ship the importer behind a flag?
-                   answer: Behind a flag, until the audit.
-                   decided by ada · 2 d ago
-  note:yzsycy  The audit is on the 20th; the client sends the files a week before
-               tags: dates
-               claude-code, an agent · 5 d ago
+atlas · known about "why was the importer blocked by the vendor?": 2 things
+  work:atlas/importer  importer
+                       done · shipped
+                       claude-code · claimed · 1 d ago
+                       it said, 6 d ago: moving · blocked: the vendor's sandbox rejects our certificate
+
+CLOSE (some of the words, or other words; judge them)
+  work:atlas/pricing  pricing
+                      moving · waits for the importer
+                      claude-code · claimed · 1 d ago
+                      holds importer · 0.77 alike
 ```
 
-Recall searches the cards, the decisions, the lessons and the notes with the database's full-text index. A word finds its other forms, so `exporting` finds `exports` and `decision` finds `decisión`. Every word asked for has to be there, nothing private to another project is ever offered, and "nothing known" is a normal answer that an agent is told to repeat instead of guessing.
+A question is asked in a few words or in a sentence, in English or in Spanish. Recall looks through the cards, the decisions, the lessons and the notes, and through **what each card said before**: a card is overwritten, and what it said last week can still be asked for.
+
+| Rule | In practice |
+| --- | --- |
+| Every word first | What holds all you asked for comes first. The rest is apart, under CLOSE, and says which words it holds or how alike it is |
+| A rare word counts more | A ticket number says more than "the client". What holds too little of the question is not offered |
+| The past says it is the past | `it said, 6 d ago` stands under what is true now, never in its place |
+| Nothing is a normal answer | "Nothing known" is what an agent is told to repeat instead of guessing |
+| Private stays private | Nothing private to another project is ever offered |
 
 ### What is said in other words
 
 ```sh
 nahuali setup --meaning     # once: a multilingual model, 220 MB, that runs on this machine
-nahuali recall "cuándo es la auditoría"
+nahuali recall "cuándo es la auditoría"      # finds the note about the audit, in English
 ```
 
-```text
-atlas · nothing holds the words "cuándo es la auditoría"; 1 thing is close in meaning
+With the model installed every thing also carries a vector, kept in the database. Nothing leaves the machine: the model runs in the keeper, on the CPU, in about seven milliseconds a question. It adds what no word finds, and puts in better order what the words found.
 
-CLOSE IN MEANING (not the same words; judge them)
-  note:bzpnpp  The audit is on the 20th; the client sends the files a week before
-               tags: dates
-               claude-code, an agent · 5 d ago · 0.70 alike
-```
+### How well it finds
 
-With the model installed every thing also carries a vector, kept in the database beside its words. Nothing leaves the machine: the model runs in the keeper, on the CPU, in about seven milliseconds a question.
+Measured on [LongMemEval-S](https://arxiv.org/abs/2410.10813), 470 questions, each asked of about 48 long conversations, by the same code `recall` runs, with no language model in the loop:
 
-What the words find always comes first and is called a match. What only the meaning finds comes after, apart, with how alike it is, and is called a likeness. The line below which nothing is offered was measured, not guessed: at 0.65, eight of nine things offered were answers, and half of the answers that shared no word were found. `cargo run --release -p nahuali-embed --example near -- MODELS_DIR` repeats the measurement.
+| | Every source among the first five | At least one |
+| --- | --- | --- |
+| nahuali, words and meaning | **91.9%** | **98.7%** |
+| nahuali, words only | 87.0% | 97.4% |
+
+How it was run, what others have published on the same data, and what this does not say: [`docs/benchmark.md`](docs/benchmark.md).
 
 ### Your own machines
 
@@ -355,7 +366,7 @@ This repository is kept, from its first commit, as if it were already public. Wh
 - A team's passphrase is kept in a file only your user can read, not in a keychain.
 - It does not encrypt. The memory is as private as the disk it is on.
 - It does not run on Windows itself. It runs on Linux inside Windows (WSL), where it has not been tried yet.
-- Meaning is a likeness, not an understanding. It finds about half of what is said in other words and is kept apart from what the words find. Without the model there are only the words.
+- Meaning is a likeness, not an understanding. What is under CLOSE has to be judged by whoever asked: on real questions about one in four of the first answers there was about something else. Without the model there are only the words.
 - The hooks are for Claude Code, Codex, Antigravity (`agy`) and Cursor. Codex runs them only after you review them once, in its `/hooks`. Antigravity and Cursor cannot add words to a command they let through, so a lesson that does not stop it is said right after it. Other tools use the command or MCP.
 
 ## Roadmap
@@ -366,7 +377,7 @@ In this order, each when it is done. There are no dates.
 2. ~~Lessons, and `check`. An agent about to do something is told the lessons that apply, at that moment.~~
 3. ~~Notes and `recall`, strict enough that an empty answer is a normal one.~~
 4. ~~The same verbs over MCP, so no agent tool is special.~~
-5. ~~Search by meaning beside search by words, on this machine.~~
+5. ~~Search by meaning beside search by words, on this machine.~~ And in one order, measured on public data.
 6. ~~A team: several people on one memory, each seeing what reaches them.~~
 7. ~~Your own machines: each with its memory, brought together when they meet.~~
 8. ~~Releases you can install without a toolchain.~~
