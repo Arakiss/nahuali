@@ -6,6 +6,26 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+The memory goes over what it holds, and does not rewrite itself.
+
+### Added
+
+- **dream:** `nahuali dream` shows what may have to be put right, each with its
+  evidence and the command that settles it: lessons a later one leaves out of
+  date, lessons that say the same, paths that are gone, failures nobody learned
+  from, with what those who got past them ran, and work left behind. It changes
+  nothing. On 220 lessons of real work it found the one that had been told 617
+  times too many, and five that said the same
+- **hooks:** whoever starts first each day on a project is told in one line when
+  there is something to put right
+
+### Fixed
+
+- **learn:** a list with commas in `--when` is refused, with how to say it. No
+  command has such a list, so the lesson was never told, and having a mark it
+  was not listed at the start either. Those there are, and any lesson nobody has
+  been told of in 14 days, are now listed by their moment: 10 of 220
+
 ## [0.8.0] - 2026-12-23
 
 A correction reaches wherever the mistake did.

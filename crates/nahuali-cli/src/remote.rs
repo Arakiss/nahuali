@@ -159,6 +159,19 @@ impl Remote {
         Ok((near, answer["meaning"] == true))
     }
 
+    /// The lessons alike to each other, two by two; None without a model.
+    pub fn alike(
+        &self,
+        scope: &str,
+        project: &str,
+        line: f64,
+    ) -> io::Result<Option<Vec<(String, String, f64)>>> {
+        let answer = self.call("alike", json!({ "scope": scope, "project": project, "line": line }))?;
+        let pair = |p: &Value| Some((p[0].as_str()?.to_string(), p[1].as_str()?.to_string(), p[2].as_f64()?));
+        let pairs = answer["alike"].as_array().into_iter().flatten().filter_map(pair).collect();
+        Ok((answer["meaning"] == true).then_some(pairs))
+    }
+
     /// A memory nobody has written to has no database and needs no keeper.
     pub fn exists(&self) -> bool {
         // A memory kept on a team's server exists even before this machine wrote to it.

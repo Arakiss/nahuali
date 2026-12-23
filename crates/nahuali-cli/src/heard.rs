@@ -146,10 +146,10 @@ fn read_mark(path: &Path) -> Mark {
     Mark { upto: held["upto"].as_u64(), told: told.collect() }
 }
 
-fn write_mark(path: &Path, mark: &Mark) -> std::io::Result<()> {
+fn write_mark(path: &Path, mark: &Mark, record: &Path) -> std::io::Result<()> {
     private_dir(path.parent().unwrap_or(path))?;
     private_file(path, false)?
-        .write_all(json!({ "upto": mark.upto, "told": mark.told }).to_string().as_bytes())
+        .write_all(json!({ "upto": mark.upto, "told": mark.told, "record": record }).to_string().as_bytes())
 }
 
 /// What failed since the last time, kept. Given back is what this agent was
@@ -182,7 +182,7 @@ fn heard(local: &Path, agent: &Agent, project: &str, now: Time) -> Option<Vec<Fa
             }
         }
     }
-    write_mark(&place, &mark).ok()?;
+    write_mark(&place, &mark, &agent.record).ok()?;
     Some(new)
 }
 
@@ -198,10 +198,13 @@ pub struct Failed {
 
 /// What a record says after `upto`, up to its last whole line.
 fn since(record: &Path, upto: Option<u64>) -> Option<(String, u64)> {
-    let mut file = File::open(record).ok()?;
-    let long = file.metadata().ok()?.len();
+    let long = record.metadata().ok()?.len();
     // A record that got shorter is another one.
-    let from = upto.filter(|at| *at <= long).unwrap_or_else(|| long.saturating_sub(FIRST));
+    since_byte(record, upto.filter(|at| *at <= long).unwrap_or_else(|| long.saturating_sub(FIRST)))
+}
+
+fn since_byte(record: &Path, from: u64) -> Option<(String, u64)> {
+    let mut file = File::open(record).ok()?;
     file.seek(SeekFrom::Start(from)).ok()?;
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes).ok()?;
@@ -228,13 +231,7 @@ fn failures(text: &str) -> Vec<String> {
             if !seen.insert(part["tool_use_id"].as_str().unwrap_or_default().to_string()) {
                 continue;
             }
-            let said = match &part["content"] {
-                Value::String(said) => said.clone(),
-                Value::Array(parts) => {
-                    parts.iter().filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join("\n")
-                }
-                _ => continue,
-            };
+            let Some(said) = said_by(part) else { continue };
             // The person said no: that is an answer, not a mistake. And a
             // lesson that stopped a command has been read already.
             if !said.starts_with("The user doesn't want") && !said.contains(LEARNED) {
@@ -243,6 +240,17 @@ fn failures(text: &str) -> Vec<String> {
         }
     }
     errors
+}
+
+/// The words of a result, in either of the shapes it is written in.
+fn said_by(result: &Value) -> Option<String> {
+    match &result["content"] {
+        Value::String(said) => Some(said.clone()),
+        Value::Array(parts) => {
+            Some(parts.iter().filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join("\n"))
+        }
+        _ => None,
+    }
 }
 
 /// The same, in the record of Codex: a command with its exit code, or a call
@@ -419,6 +427,165 @@ pub fn known(local: &Path, project: &str, tool: Option<&str>, now: Time) -> Vec<
     known.retain(|one| !is_ordinary(&one.sign));
     known.sort_by(|a, b| b.agents.cmp(&a.agents).then_with(|| a.sign.cmp(&b.sign)));
     known
+}
+
+/// How much of a record is read to see how a failure was got past.
+const FAR: u64 = 16 * 1024 * 1024;
+/// How many calls after a failure can still be about it.
+const AFTER: usize = 6;
+
+/// What agents of this project did when this happened to them and then
+/// worked: the command that failed and the one that did not, where they part.
+/// It is looked for in their own records when someone asks, and never kept.
+pub fn got_past(local: &Path, project: &str, sign: &str, now: Time, most: usize) -> Vec<(String, String)> {
+    let since = now.0.saturating_sub(LATELY);
+    let files: BTreeSet<PathBuf> = [Time(since), now].into_iter().map(|at| file_of(local, at)).collect();
+    let mut agents: BTreeMap<(String, String), u64> = BTreeMap::new();
+    for text in files.iter().filter_map(|f| fs::read_to_string(f).ok()) {
+        for line in text.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()) {
+            if line["sign"] != sign || line["project"] != project {
+                continue;
+            }
+            if let (Some(agent), Some(at)) = (line["agent"].as_str(), line["at"].as_u64()) {
+                let tool = line["tool"].as_str().unwrap_or(CLAUDE);
+                agents.insert((agent.to_string(), tool.to_string()), at);
+            }
+        }
+    }
+    let mut agents: Vec<_> = agents.into_iter().collect();
+    agents.sort_by_key(|(_, at)| std::cmp::Reverse(*at));
+    let mut found: Vec<(String, String)> = Vec::new();
+    for ((agent, tool), _) in agents.into_iter().take(4 * most) {
+        if found.len() == most {
+            break;
+        }
+        if !agent.chars().all(|c| c.is_ascii_alphanumeric() || "-.".contains(c)) {
+            continue;
+        }
+        let mark = fs::read_to_string(kept_in(local).join("read").join(&agent)).unwrap_or_default();
+        let Some(record) =
+            serde_json::from_str::<Value>(&mark).ok().and_then(|m| m["record"].as_str().map(PathBuf::from))
+        else {
+            continue;
+        };
+        let from = record.metadata().map_or(0, |m| m.len().saturating_sub(FAR));
+        let Some((text, _)) = since_byte(&record, from) else { continue };
+        let calls = calls(&tool, &text);
+        let failed = |error: &String| fails::sign(error).as_deref() == Some(sign);
+        let past = calls.iter().enumerate().find_map(|(i, (tried, error))| {
+            error.as_ref().filter(|e| failed(e))?;
+            let next = calls[i + 1..].iter().take(AFTER);
+            next.filter(|(_, error)| error.is_none()).find_map(|(then, _)| parted(tried, then))
+        });
+        if let Some(past) = past.filter(|p| !found.contains(p)) {
+            found.push(past);
+        }
+    }
+    found
+}
+
+/// The commands in a record, in order, each with its error when it failed.
+fn calls(tool: &str, text: &str) -> Vec<(String, Option<String>)> {
+    let mut calls: Vec<(String, Option<String>)> = Vec::new();
+    // Where each call is, by the name its result calls it.
+    let mut place: BTreeMap<String, usize> = BTreeMap::new();
+    for raw in text.lines() {
+        let may =
+            ["tool_use", "tool_result", "CommandExecution", "run_command", "\"exit_code\"", "\"ERROR\""];
+        if !may.iter().any(|w| raw.contains(w)) {
+            continue;
+        }
+        let Ok(line) = serde_json::from_str::<Value>(raw) else { continue };
+        match tool {
+            CODEX => {
+                let item = &line["payload"]["item"];
+                let command = item["command"].as_array().and_then(|c| c.last()).and_then(Value::as_str);
+                if let Some(command) = command.filter(|_| item["type"] == "CommandExecution") {
+                    calls.push((command.to_string(), failures_of_codex(raw).pop()));
+                }
+            }
+            ANTIGRAVITY => {
+                let Some(step) = line["step_index"].as_u64() else { continue };
+                for (i, call) in line["tool_calls"].as_array().into_iter().flatten().enumerate() {
+                    let Some(said) = call["args"]["CommandLine"].as_str() else { continue };
+                    // Its arguments are written as JSON within JSON.
+                    let command = serde_json::from_str::<String>(said).unwrap_or_else(|_| said.to_string());
+                    place.insert((step + 1 + i as u64).to_string(), calls.len());
+                    calls.push((command, None));
+                }
+                if let (Some(at), Some(error)) =
+                    (place.get(&step.to_string()), failures_of_antigravity(raw).pop())
+                {
+                    calls[*at].1 = Some(error);
+                }
+            }
+            _ => {
+                for part in line["message"]["content"].as_array().into_iter().flatten() {
+                    if let (Some(id), Some(command)) =
+                        (part["id"].as_str(), part["input"]["command"].as_str())
+                    {
+                        place.insert(id.to_string(), calls.len());
+                        calls.push((command.to_string(), None));
+                    } else if part["is_error"] == true
+                        && let Some(at) = part["tool_use_id"].as_str().and_then(|id| place.get(id))
+                    {
+                        calls[*at].1 = Some(said_by(part).unwrap_or_default());
+                    }
+                }
+            }
+        }
+    }
+    calls
+}
+
+/// How much of a command is shown, around where it parts from the other.
+const PART: usize = 160;
+
+/// Two commands from a little before where they part, when they are about the
+/// same thing: when they share half of their words.
+fn parted(failed: &str, worked: &str) -> Option<(String, String)> {
+    let (a, b): (Vec<&str>, Vec<&str>) =
+        (failed.split_whitespace().collect(), worked.split_whitespace().collect());
+    let (of_a, of_b): (BTreeSet<&str>, BTreeSet<&str>) =
+        (a.iter().copied().collect(), b.iter().copied().collect());
+    let shared = of_a.intersection(&of_b).count();
+    if a == b || shared * 4 < of_a.len() + of_b.len() {
+        return None;
+    }
+    let same = a.iter().zip(&b).take_while(|(x, y)| x == y).count().saturating_sub(2);
+    let show = |words: &[&str]| {
+        let mut said = if same > 0 { "… ".to_string() } else { String::new() };
+        for word in &words[same.min(words.len())..] {
+            if said.chars().count() + word.chars().count() > PART {
+                said.push('…');
+                break;
+            }
+            said.push_str(&veiled(word));
+            said.push(' ');
+        }
+        said.trim_end().to_string()
+    };
+    Some((show(&a), show(&b)))
+}
+
+/// A word of a command without what may be a secret in it.
+fn veiled(word: &str) -> String {
+    let secret = |name: &str| {
+        let name = name.to_uppercase();
+        ["PASS", "TOKEN", "SECRET", "KEY", "AUTH", "CREDENTIAL"].iter().any(|w| name.contains(w))
+    };
+    if let Some((name, _)) =
+        word.split_once(['=', ':']).filter(|(name, value)| secret(name) && !value.is_empty())
+    {
+        return format!("{name}=…");
+    }
+    let long = |w: &str| {
+        w.len() >= 24
+            && w.chars().any(|c| c.is_ascii_digit())
+            && w.chars().all(|c| c.is_ascii_alphanumeric() || "_-+=".contains(c))
+    };
+    let address = word.contains("://") && word.contains('@');
+    if address || long(word.trim_matches(['"', '\''])) { "…".to_string() } else { word.to_string() }
 }
 
 /// Looking for something that is not there is how one looks. It happens to
@@ -674,5 +841,77 @@ mod tests {
         assert_eq!(signs.len(), 2, "{signs:?}");
         assert!(signs[0].starts_with("error: Cannot find package"), "{signs:?}");
         assert!(signs[1].contains("is greater than EndLine"), "{signs:?}");
+    }
+
+    #[test]
+    fn how_a_failure_was_got_past_is_read_from_the_records() {
+        let place = Place::new("past");
+        let error = "(eval):1: command not found: timeout";
+        let agent = place.agent("a");
+        let call = |id: &str, command: &str| {
+            json!({ "type": "assistant", "message": { "content": [
+                { "type": "tool_use", "id": id, "name": "Bash", "input": { "command": command } } ] } })
+        };
+        let gave = |id: &str, bad: bool, said: &str| {
+            json!({ "type": "user", "message": { "content": [
+                { "type": "tool_result", "tool_use_id": id, "is_error": bad, "content": said } ] } })
+        };
+        let lines = [
+            call("t1", "cd /w/atlas && timeout 60 bin/build --all"),
+            gave("t1", true, error),
+            call("t2", "git status"),
+            gave("t2", false, "clean"),
+            call("t3", "cd /w/atlas && API_TOKEN=hunter2 bin/build --all"),
+            gave("t3", false, "built"),
+        ];
+        fs::write(&agent.record, lines.iter().map(|l| format!("{l}\n")).collect::<String>()).unwrap();
+        listen(&place.0, &agent, "atlas", NOW);
+        let sign = fails::sign(error).unwrap();
+        let past = got_past(&place.0, "atlas", &sign, NOW, 3);
+        assert_eq!(
+            past,
+            [("… && timeout 60 bin/build --all".into(), "… && API_TOKEN=… bin/build --all".into())].map(
+                |(a, b): (String, String)| (
+                    a.replace("… &&", "… /w/atlas &&"),
+                    b.replace("… &&", "… /w/atlas &&")
+                )
+            )
+        );
+        assert!(
+            got_past(&place.0, "borealis", &sign, NOW, 3).is_empty(),
+            "another project's commands stay there"
+        );
+    }
+
+    #[test]
+    fn each_tool_has_its_commands_read_with_how_they_ended() {
+        let codex = |code: i64, command: &str, said: &str| {
+            json!({ "payload": { "type": "item_completed", "item": { "type": "CommandExecution", "exit_code": code,
+                "command": ["/bin/zsh", "-lc", command], "aggregated_output": said } } })
+        };
+        let text = format!("{}\n{}\n", codex(1, "a b", "error: no"), codex(0, "a c", "fine"));
+        assert_eq!(calls(CODEX, &text), [("a b".into(), Some("error: no".into())), ("a c".into(), None)]);
+
+        let lines = [
+            json!({ "step_index": 4, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE", "tool_calls": [
+                { "name": "read_file", "args": { "Path": "\"/w/a\"" } },
+                { "name": "run_command", "args": { "CommandLine": "\"echo \\\"b\\\"\"" } } ] }),
+            json!({ "step_index": 5, "source": "MODEL", "type": "GENERIC", "status": "ERROR", "error": "of the file" }),
+            json!({ "step_index": 6, "source": "MODEL", "type": "GENERIC", "status": "DONE", "exit_code": 1,
+                "content": "Command exited with code 1.\n\nCommand output:\nerror: of the command" }),
+        ];
+        let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        assert_eq!(calls(ANTIGRAVITY, &text), [("echo \"b\"".into(), Some("error: of the command".into()))]);
+    }
+
+    #[test]
+    fn a_command_is_shown_without_what_may_be_a_secret() {
+        assert_eq!(veiled("DB_PASSWORD=hunter2"), "DB_PASSWORD=…");
+        assert_eq!(veiled("postgres://ada:hunter2@host/db"), "…");
+        assert_eq!(veiled("sk-0123456789abcdef0123456789"), "…");
+        for plain in ["--size=4", "/w/atlas/crates/importer/src/reads_9.rs", "HEAD~1", "origin/main"] {
+            assert_eq!(veiled(plain), plain);
+        }
+        assert!(parted("ls /w/a", "git push origin main").is_none(), "another thing altogether");
     }
 }
