@@ -34,6 +34,10 @@ already stopped three other agents.
   what it had written on its cards, and lessons can be told to it again
 - **hooks:** a lesson is told once to each agent. One started within a session
   was not told what the main one had been
+- **lessons:** one whose moment no command and no error shows is listed by
+  that moment at the start of a session. Of 219 lessons in force, 85 had never
+  been told to anyone
+- **learn:** says so when a lesson has no command to wait for
 
 ## [0.4.0] - 2026-12-23
 

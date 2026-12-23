@@ -144,6 +144,36 @@ impl Report<'_> {
         Some(out)
     }
 
+    /// The lessons whose moment no command and no error shows, by their
+    /// moment, in at most so many bytes: this project's own first, then the
+    /// newest. Nobody was ever told five in six of them. An agent cannot be
+    /// told when their moment comes, but it can know that they are there.
+    pub fn moments(&self, bytes: usize) -> Option<String> {
+        let mut lessons = self.state.lessons(self.scope);
+        lessons.retain(|l| l.when.is_empty() && l.fails.is_empty());
+        lessons.sort_by_key(|l| (l.marks.project != self.project, std::cmp::Reverse(l.marks.at)));
+        let mut out = String::new();
+        let mut told = 0;
+        for lesson in &lessons {
+            let line = format!("  lesson:{}  {}\n", lesson.id, start(&lesson.moment, MOMENT));
+            if told > 0 && out.len() + line.len() > bytes {
+                break;
+            }
+            out.push_str(&line);
+            told += 1;
+        }
+        if told == 0 {
+            return None;
+        }
+        if told < lessons.len() {
+            out.push_str(&format!("  +{} more · `nahuali lessons` shows them all\n", lessons.len() - told));
+        }
+        Some(format!(
+            "LESSONS TO READ WHEN THEIR MOMENT COMES\nNo command shows it, so nothing else will tell you. \
+             If one is about what you are going to do, read it first: `nahuali show NAME`\n{out}"
+        ))
+    }
+
     /// What this very session wrote on its cards, nothing left out: for when
     /// its own conversation has been compacted.
     pub fn own(&self) -> Option<String> {
@@ -464,6 +494,9 @@ fn said(marks: &Marks, now: Time) -> String {
     let private = if marks.private { " · private" } else { "" };
     format!("{who}{this} · {}{private}", marks.at.ago(now))
 }
+
+/// How much of a lesson's moment is shown where many are.
+const MOMENT: usize = 100;
 
 /// How what was found out about a failure is left to the next.
 pub const TEACH: &str = "Whoever finds what avoids one of them leaves it to the next: \

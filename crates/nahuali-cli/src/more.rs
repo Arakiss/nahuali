@@ -55,6 +55,12 @@ pub fn learn(argv: &[String]) -> Result<String, Failure> {
         moments.push(format!("after something fails with {fails}"));
     }
     let moments = moments.join(", and ");
+    let unseen = if lesson.when.is_empty() && lesson.fails.is_empty() {
+        "  no command is marked, so it is listed by its moment at the start of each session. If a command or an \
+         error shows that moment, --when \"WORDS\" or --fails \"WORDS\" brings it right then\n"
+    } else {
+        ""
+    };
     let often = match lesson.when.iter().find(|w| w.split_whitespace().count() == 1) {
         Some(word) => format!(
             "  \"{word}\": a mark of one word comes with every command that has it; \
@@ -62,7 +68,7 @@ pub fn learn(argv: &[String]) -> Result<String, Failure> {
         ),
         None => String::new(),
     };
-    Ok(format!("lesson:{} · in force in {reach} · {does} {moments}\n{often}{whereabouts}", lesson.id))
+    Ok(format!("lesson:{} · in force in {reach} · {does} {moments}\n{often}{unseen}{whereabouts}", lesson.id))
 }
 
 /// A lesson that applies to an act: by the words that mark its moment, or

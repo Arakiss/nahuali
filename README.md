@@ -131,7 +131,7 @@ An agent's word carries the session of the tool it spoke in. What the session re
 
 ### A lesson arrives at the moment of the act
 
-A lesson has a rule and the moment it applies. It is not read out at the start of a session, where it would be one more paragraph to skim. It is shown when an agent is about to do the thing it is about.
+A lesson has a rule and the moment it applies. Its rule is not read out at the start of a session, where it would be one more paragraph to skim. It is shown when an agent is about to do the thing it is about.
 
 ```sh
 nahuali learn "Agent worktrees start from the default branch, not from the branch you are on" \
@@ -158,6 +158,7 @@ nahuali · learned before, and it applies to what you are about to do
 | It can stop the act | A lesson marked `--stop` refuses the command once. Running it again goes through, and the stop is recorded |
 | Meaning is for whoever asks | `nahuali check` also shows lessons close in meaning, marked as likenesses. Before a command, unasked, only the words speak: replayed on 600 real commands, meaning brought five lessons and none was needed |
 | Measured on real work | Of 100 lessons told in 27 days of real work, judged by hand, 0.1.1 was right in 52. The rule of today keeps 50 of those and 7 of the other 48: nine in ten belong |
+| No command shows some moments | "When changing colours" is in no command. Such a lesson is listed by its moment, not its rule, at the start of a session: about twenty lines at most, the project's own and the newest first. Of 85 lessons nobody had ever been told, 65 are now in front of whoever starts |
 | It can be wrong | `nahuali lessons --told` says which are told most, the first to narrow; `nahuali retire` takes a lesson out when it stops being true |
 
 With `nahuali setup --hooks` this runs by itself before each command in Claude Code and in Codex. Anywhere else an agent asks: `nahuali check "what I am about to do"`.

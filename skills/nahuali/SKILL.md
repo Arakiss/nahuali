@@ -97,8 +97,10 @@ nahuali learn "Agent worktrees start from the default branch, not from the branc
 - `--everywhere` when it is not about this project. `--stop` when repeating
   the mistake is costly enough that the command should be refused once.
 
-A lesson is not shown at the start of a session. It is shown when someone
-is about to do the thing it is about.
+A lesson is shown when someone is about to do the thing it is about. One
+with neither `--when` nor `--fails` cannot be: the start of a session lists
+it by its moment. When a moment listed there is about what you are going to
+do, read the lesson first: `nahuali show lesson:NAME`.
 
 ## Before doing something that may have gone wrong before
 

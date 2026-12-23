@@ -2,7 +2,8 @@
 //! agent without the agent having to remember to ask.
 //!
 //! - `nahuali hook session-start`: where this project stands, when a
-//!   session begins. Nothing when nothing is held.
+//!   session begins, and the lessons whose moment no command shows, by that
+//!   moment. Nothing when nothing is held.
 //! - `nahuali hook pre-tool`: the lessons whose moment is the command about
 //!   to run, once per session each. A lesson marked to stop refuses the
 //!   command that once; running it again goes through.
@@ -49,6 +50,9 @@ const PATIENCE: Duration = Duration::from_millis(2500);
 /// always all there. A card on the board takes about 250 bytes: this is
 /// what eight of them take.
 const BRIEF: text::Budget = text::Budget { works: 8, bytes: 2048, decided: 3 };
+
+/// How many bytes the moments no command shows take there: about twenty.
+const MOMENTS: usize = 2048;
 
 /// The shape a tool asks a hook in and takes its answer in.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -312,7 +316,11 @@ fn session_start(
     // conversation it came from is gone.
     let own = compacted.then(|| report.own()).flatten();
     let failing = failing(mind, project, local).map(|f| format!("nahuali · {f}"));
-    let said: Vec<String> = [board, own, failing].into_iter().flatten().collect();
+    // Lessons for everywhere alone say nothing of a project that holds nothing.
+    let held = board.is_some()
+        || report.state.lessons(report.scope).iter().any(|l| !l.everywhere && l.marks.project == project);
+    let moments = held.then(|| report.moments(MOMENTS)).flatten().map(|m| format!("nahuali · {m}"));
+    let said: Vec<String> = [board, own, moments, failing].into_iter().flatten().collect();
     (!said.is_empty()).then(|| said.join("\n\n"))
 }
 
