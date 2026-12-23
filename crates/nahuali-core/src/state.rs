@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::event::{Actor, Event, Status, Sure, What};
 use crate::id;
 use crate::time::Time;
-use crate::words;
+use crate::words::{self, Doing};
 
 /// The four marks of an item: who, how sure, as of when, how far it reaches.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -159,7 +159,7 @@ pub struct Note {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Applies<'a> {
     pub lesson: &'a Lesson,
-    /// The terms of the act that brought it.
+    /// The mark it was brought by, or the words of its moment.
     pub because: Vec<String>,
 }
 
@@ -501,13 +501,12 @@ impl State {
     /// The lessons that apply to what is about to be done: those that stop
     /// the act first, then the newest. Nothing that does not clearly belong
     /// to the act is returned, and returning nothing is a correct answer.
-    pub fn check(&self, scope: Scope<'_>, doing: &str) -> Vec<Applies<'_>> {
-        let doing = words::sequence(doing);
+    pub fn check(&self, scope: Scope<'_>, doing: &Doing) -> Vec<Applies<'_>> {
         let mut applies: Vec<Applies<'_>> = self
             .lessons(scope)
             .into_iter()
             .filter_map(|lesson| {
-                words::marks(&lesson.moment, &lesson.when, &doing).map(|because| Applies { lesson, because })
+                words::marks(&lesson.moment, &lesson.when, doing).map(|because| Applies { lesson, because })
             })
             .collect();
         applies.sort_by_key(|a| !a.lesson.stop);

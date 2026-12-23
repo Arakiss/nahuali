@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use nahuali_core::event::WorkSet;
 use nahuali_core::{
-    Actor, Closed, Error, FileJournal, Journal, MemJournal, Mind, NewAsk, NewLesson, NewNote, Scope,
+    Actor, Closed, Doing, Error, FileJournal, Journal, MemJournal, Mind, NewAsk, NewLesson, NewNote, Scope,
     Signature, Standing, Status, Sure, Time,
 };
 
@@ -453,19 +453,20 @@ fn a_lesson_arrives_when_the_act_is_its_moment_and_not_otherwise() {
     )
     .unwrap();
 
-    let applies = m.state().check(Scope::Project("atlas"), "git worktree add ../atlas-side -b side");
+    let applies =
+        m.state().check(Scope::Project("atlas"), &Doing::said("git worktree add ../atlas-side -b side"));
     assert_eq!(applies.len(), 1);
     assert_eq!(applies[0].lesson.id, worktrees.id);
-    assert_eq!(applies[0].because, ["add", "worktree"], "it says which words brought it");
+    assert_eq!(applies[0].because, ["worktree add"], "it says which mark brought it");
 
     for unrelated in ["cargo test", "git worktree list", "git add README.md", "rm -rf target"] {
         assert!(
-            m.state().check(Scope::Project("atlas"), unrelated).is_empty(),
+            m.state().check(Scope::Project("atlas"), &Doing::said(unrelated)).is_empty(),
             "`{unrelated}` is nobody's moment"
         );
     }
     assert!(
-        m.state().check(Scope::Project("borealis"), "git worktree add ../x").is_empty(),
+        m.state().check(Scope::Project("borealis"), &Doing::said("git worktree add ../x")).is_empty(),
         "a lesson stays in its project"
     );
 }
@@ -483,10 +484,11 @@ fn a_lesson_for_everywhere_reaches_every_project_unless_it_is_private() {
         NewLesson { rule: "The client hates force pushes".into(), ..everywhere },
     )
     .unwrap();
-    let from_borealis = m.state().check(Scope::Project("borealis"), "git push --force origin main");
+    let from_borealis =
+        m.state().check(Scope::Project("borealis"), &Doing::said("git push --force origin main"));
     assert_eq!(from_borealis.len(), 1);
     assert_eq!(from_borealis[0].lesson.rule, "Never force-push a shared branch");
-    assert_eq!(m.state().check(Scope::Project("atlas"), "git push --force").len(), 2);
+    assert_eq!(m.state().check(Scope::Project("atlas"), &Doing::said("git push --force")).len(), 2);
 }
 
 #[test]
@@ -503,20 +505,26 @@ fn a_lesson_that_stops_comes_first_and_a_retired_one_is_gone() {
         .unwrap();
     let order: Vec<&str> = m
         .state()
-        .check(Scope::Project("atlas"), "run migrate now")
+        .check(Scope::Project("atlas"), &Doing::said("run migrate now"))
         .iter()
         .map(|a| a.lesson.id.as_str())
         .collect();
     assert_eq!(order, [stops.id.as_str(), told.id.as_str()]);
 
-    m.shown(agent(2, "atlas"), vec![stops.id.clone()], "run migrate now", Some("session-1".into()), true)
-        .unwrap();
+    m.shown(
+        agent(2, "atlas"),
+        vec![stops.id.clone()],
+        vec!["migrate".into()],
+        Some("session-1".into()),
+        true,
+    )
+    .unwrap();
     let seen = m.state().lesson(&stops.id).unwrap();
     assert_eq!((seen.shown, seen.stopped), (1, 1), "the stop is recorded");
     assert!(seen.sessions.contains("session-1"));
 
     m.retire(ada(3), &stops.id[..4], "migrations are reversible now").unwrap();
-    assert_eq!(m.state().check(Scope::Project("atlas"), "run migrate now").len(), 1);
+    assert_eq!(m.state().check(Scope::Project("atlas"), &Doing::said("run migrate now")).len(), 1);
     assert!(matches!(m.retire(ada(4), &stops.id, "again").unwrap_err(), Error::Gone { .. }));
     let past: Vec<String> =
         m.state().lesson_history(m.state().lesson(&stops.id).unwrap()).into_iter().map(|c| c.what).collect();

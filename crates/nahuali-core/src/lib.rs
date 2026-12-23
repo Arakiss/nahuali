@@ -14,12 +14,14 @@
 //! - [`state`]: the fold, and what can be read from it.
 //! - [`journal`]: where lines are kept.
 //! - [`words`]: how a lesson's moment is recognised in what is about to be done.
+//! - [`shell`]: a command line read as the commands it is.
 //! - [`mind`]: the verbs.
 
 pub mod event;
 pub mod id;
 pub mod journal;
 pub mod mind;
+pub mod shell;
 pub mod state;
 pub mod time;
 pub mod words;
@@ -29,3 +31,4 @@ pub use journal::{FileJournal, Journal, MemJournal};
 pub use mind::{Error, Mind, NewAsk, NewLesson, NewNote, Signature, Update};
 pub use state::{Applies, Ask, Change, Closed, Lesson, Marks, Note, Scope, Standing, State, Thing, Work};
 pub use time::Time;
+pub use words::Doing;

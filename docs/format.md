@@ -85,7 +85,7 @@ the session that is reading says `this session` instead, and in `status
 | `retire` | `lesson`, `why` | The lesson stopped being true. |
 | `note` | `note`, `text`, and optionally `tags`, `about` | Keeps something worth knowing. |
 | `forget` | `note`, `why` | The note went stale or was wrong. |
-| `shown` | `lessons`, `doing`, and optionally `session`, `stopped` | Lessons were shown to someone about to act. Written by the machine. |
+| `shown` | `lessons`, `marks`, `doing`, and optionally `session`, `stopped` | Lessons were shown to someone about to act, brought by those `marks`. `doing` is empty: until 0.2.0 it held the start of the command, and a reader from then needs it there. Written by the machine. |
 
 `status` is `"moving"`, `"not-started"`, `"done"` or `{"blocked":"by what"}`.
 "Waiting on the person" is never written: a work waits while an open ask
@@ -111,23 +111,41 @@ the same state wherever they came from and however often they arrive.
 
 ## When a lesson applies
 
-No model is asked. What is about to be done and what marks a lesson's
-moment both become sets of plain terms: lower case, accents folded, split
-where letters end, common words dropped, cut to a rough root.
+No model is asked. A command about to run is read as the shell reads it: a
+few simple commands, each a program and its words. What counts is what it
+does, so three things are left out:
 
-- With `when` given, one entry is enough: its terms have to be in what is
-  about to be done as a phrase is, in their order and with at most two
-  other terms between one and the next. `git push origin main --force` is
-  "push force"; `cat Cargo.toml` ten words before an `install` is not
-  "cargo install".
-- Without it, the moment's own words are used: three in five of them have
-  to be there, near each other, and never fewer than two unless the moment
-  has only one.
+- **What it only looks at.** `grep`, `ls`, `cat`, `git log` and the like
+  change nothing, and neither does `--help`. A file written with `>` does
+  count. A mark that names such a program (`git log`) still means it.
+- **What it carries along.** A commit message, a script's text, the body of
+  a here-document: a quoted text with spaces in it is something written, not
+  something done. What is given to `sh -c`, or stands in `$(…)`, is done.
+- **What it only names on the way**, as in `WHERE=/srv/atlas make`. A
+  variable the script set to a plain text is read as that text where it is
+  used.
+
+Then a lesson applies by its marks:
+
+- With `when` given, one entry is enough: its words have to be in one simple
+  command, in their order and with at most two others between one and the
+  next, flags not counted. A word is itself or a whole part of a path or of
+  `key=value`, whatever the case: `es.json` is in `i18n/es.json` and not in
+  `files.json`, and `preflight` is in `scripts/preflight.sh`.
+  `git push origin main --force` is "push force".
+- Without it, the moment's own words are used, cut to a rough root: three in
+  five of them have to be there, near each other, and never fewer than two
+  unless the moment has only one.
+
+`nahuali check` may be asked in a sentence, so there every word counts.
 
 A lesson reaches the project it was learned in, or every project when it
 says so and is not private. A lesson marked `stop` refuses the command once
 per session; the second time it goes through. Every showing is an event,
 so a lesson knows how often it was shown and how often it stopped an act.
+The event holds the marks that brought the lesson and nothing else of the
+command: a command can carry a password, and events are kept and go to
+other machines. Until 0.2.0 it held its first 280 characters.
 
 ## What can be searched
 
@@ -165,11 +183,12 @@ For lessons, meaning is for whoever asks: `nahuali check` shows the
 lessons close in meaning to what is about to be done, after those its
 words brought, and says they are likenesses. Before a command, unasked,
 only the words speak. Replayed over six hundred real commands, meaning
-brought five lessons and none was needed. With phrases alone, the words
-brought fourteen and twelve belonged exactly there.
+brought five lessons and none was needed.
 
-Before a command, what the command carries along is left out: the body of
-a here-document is something written, not something done.
+How well the words do it was measured on 27 days of work of three tools.
+Of 100 lessons told by 0.1.1, drawn at random and judged by hand before the
+rule above was run on them, 52 belonged to what the command did. The rule
+above tells 50 of those 52, and 7 of the other 48.
 
 At the size of one person's memory every vector is compared. SurrealDB's
 approximate index (HNSW) answers the same question for millions; it is not

@@ -10,6 +10,8 @@
 
 use std::collections::BTreeSet;
 
+use crate::shell::{self, Simple};
+
 /// Words that mark nothing, in English and Spanish.
 const STOP: &[&str] = &[
     "a", "an", "and", "are", "as", "at", "be", "before", "after", "by", "do", "for", "from", "in", "into",
@@ -100,82 +102,117 @@ fn together(wanted: &BTreeSet<String>, doing: &[String], span: usize) -> Vec<Str
     best
 }
 
-/// How many other terms may stand between two terms of a mark: `push
-/// origin main --force` is still "push force", and `cat Cargo.toml` ten
-/// words before an `install` is not "cargo install".
+/// How many other words may stand between two words of a mark: `push
+/// origin main --force` is still "push --force". Flags do not count.
 const GAP: usize = 2;
 
-/// Whether the terms of `phrase` stand in `doing` in their order, each
-/// within a few terms of the one before.
-fn in_order(phrase: &[String], doing: &[String]) -> bool {
-    let Some((first, rest)) = phrase.split_first() else { return false };
-    doing.iter().enumerate().filter(|(_, term)| *term == first).any(|(start, _)| {
+/// What stands on either side of a name inside a longer word: the parts of
+/// a path, of `key=value`, of `name@version`.
+const EDGE: [char; 6] = ['/', ':', '=', '@', ',', ' '];
+
+/// A word of a mark or of a command, ready to be compared: lower case,
+/// accents folded, without the dashes of a flag or the slash that ends a
+/// folder.
+fn bare(word: &str) -> String {
+    let folded: String = word.to_lowercase().chars().map(fold).collect();
+    folded.trim_start_matches('-').trim_end_matches('/').to_string()
+}
+
+/// Whether a word of a command is, or names, a word of a mark: `es.json` is
+/// in `i18n/es.json` and not in `files.json`; `preflight` is in
+/// `scripts/preflight.sh` and not in `preflights`.
+fn names(word: &str, mark: &str) -> bool {
+    word.match_indices(mark).any(|(at, _)| {
+        let (before, after) = (&word[..at], &word[at + mark.len()..]);
+        before.chars().next_back().is_none_or(|c| EDGE.contains(&c))
+            && after.chars().next().is_none_or(|c| c == '.' || EDGE.contains(&c))
+    })
+}
+
+/// Whether the words of a mark stand in one simple command in their order,
+/// each within a few words of the one before.
+fn in_order(mark: &[String], command: &Simple) -> bool {
+    let Some((first, rest)) = mark.split_first() else { return false };
+    let words: Vec<String> = command.words.iter().map(|w| bare(w)).collect();
+    words.iter().enumerate().filter(|(_, word)| names(word, first)).any(|(start, _)| {
+        // A command that only looks is a moment when the mark names it.
+        if command.looks && start != 0 {
+            return false;
+        }
         let mut at = start;
         rest.iter().all(|wanted| {
-            let reach = doing.len().min(at + 2 + GAP);
-            match doing[at + 1..reach].iter().position(|term| term == wanted) {
-                Some(found) => {
-                    at += 1 + found;
-                    true
+            let mut between = 0;
+            for next in at + 1..words.len() {
+                if names(&words[next], wanted) {
+                    at = next;
+                    return true;
                 }
-                None => false,
+                between += usize::from(!command.words[next].starts_with('-'));
+                if between > GAP {
+                    return false;
+                }
             }
+            false
         })
     })
 }
 
-/// What someone is about to do, without the text it carries along: the
-/// body of a here-document is something written, not something done.
-pub fn act(command: &str) -> String {
-    let mut out = String::new();
-    let mut until: Option<String> = None;
-    for line in command.lines() {
-        if let Some(end) = &until {
-            if line.trim() == end {
-                until = None;
-            }
-            continue;
-        }
-        out.push_str(line);
-        out.push('\n');
-        if let Some(at) = line.find("<<") {
-            let word: String = line[at + 2..]
-                .trim_start_matches('-')
-                .trim_start()
-                .trim_start_matches(['\'', '"', '\\'])
-                .chars()
-                .take_while(|c| c.is_alphanumeric() || *c == '_')
-                .collect();
-            if !word.is_empty() && !line[at + 2..].starts_with('<') {
-                until = Some(word);
-            }
-        }
-    }
-    out
+/// What someone is about to do.
+#[derive(Clone, Debug)]
+pub struct Doing {
+    commands: Vec<Simple>,
+    /// The terms of what is done, in order.
+    terms: Vec<String>,
+    /// It was said in words by someone who asks, not taken from a command.
+    asked: bool,
 }
 
-/// Whether a moment is in what is about to be done, and by which terms.
-/// `doing` is [`sequence`] of it: the order matters.
-///
-/// With `when` given, one entry is enough: its terms have to be there in
-/// their order, almost next to each other, as a phrase is. Without it, the
-/// moment's own words are used: most of them have to be there, near each
-/// other in any order, and never fewer than two unless it has only one.
-pub fn marks(moment: &str, when: &[String], doing: &[String]) -> Option<Vec<String>> {
-    for entry in when {
-        let phrase = sequence(entry);
-        if in_order(&phrase, doing) {
-            return Some(terms(entry).into_iter().collect());
+impl Doing {
+    /// A command about to run. Only what it does counts: not what it looks
+    /// at, nor the texts it carries along.
+    pub fn command(line: &str) -> Self {
+        let commands: Vec<Simple> = shell::commands(line).into_iter().filter(|c| !c.helps).collect();
+        let done: Vec<&str> =
+            commands.iter().filter(|c| !c.looks).flat_map(|c| c.words.iter().map(String::as_str)).collect();
+        let terms = sequence(&done.join(" "));
+        Self { commands, terms, asked: false }
+    }
+
+    /// What someone says they are about to do, a command or a sentence, and
+    /// asks about: every word of it counts.
+    pub fn said(text: &str) -> Self {
+        Self { commands: shell::commands(text), terms: sequence(text), asked: true }
+    }
+
+    fn has(&self, entry: &str) -> bool {
+        let mark: Vec<String> = entry.split_whitespace().map(bare).filter(|w| !w.is_empty()).collect();
+        if self.commands.iter().any(|command| in_order(&mark, command)) {
+            return true;
+        }
+        // In a sentence the words of a mark stand as words do.
+        self.asked && {
+            let phrase = sequence(entry);
+            !phrase.is_empty() && self.terms.windows(phrase.len()).any(|near| near == phrase)
         }
     }
+}
+
+/// Whether a moment is in what is about to be done, and by which words.
+///
+/// With `when` given, one entry is enough: its words have to be in one
+/// simple command, whole, in their order and almost next to each other.
+/// Without it, the moment's own words are used: most of them have to be
+/// there, near each other in any order, and never fewer than two unless it
+/// has only one.
+pub fn marks(moment: &str, when: &[String], doing: &Doing) -> Option<Vec<String>> {
     if !when.is_empty() {
-        return None;
+        return when.iter().find(|entry| doing.has(entry)).map(|entry| vec![entry.clone()]);
     }
     let wanted = terms(moment);
     if wanted.is_empty() {
         return None;
     }
-    let found = together(&wanted, doing, SPAN.max(wanted.len() * 3));
+    let found = together(&wanted, &doing.terms, SPAN.max(wanted.len() * 3));
     let needed = (wanted.len() * 3).div_ceil(5).max(2).min(wanted.len());
     (found.len() >= needed).then_some(found)
 }
@@ -200,82 +237,95 @@ mod tests {
         assert!(terms("the of and").is_empty());
     }
 
+    /// Whether a mark is in a command about to run.
+    fn mark(when: &str, command: &str) -> bool {
+        marks("x", &[when.to_string()], &Doing::command(command)).is_some()
+    }
+
     #[test]
-    fn an_entry_of_when_needs_all_of_its_terms() {
-        let doing = sequence("git worktree add ../side -b side");
+    fn an_entry_of_when_needs_all_of_its_words() {
+        let doing = Doing::command("git worktree add ../side -b side");
         let when = vec!["worktree add".to_string(), "spawn agent".to_string()];
-        assert_eq!(marks("whatever", &when, &doing), Some(vec!["add".to_string(), "worktree".to_string()]));
+        assert_eq!(marks("whatever", &when, &doing), Some(vec!["worktree add".to_string()]));
+        assert!(!mark("worktree add", "git worktree list"), "half an entry is not the moment");
         assert_eq!(
-            marks("whatever", &when, &sequence("git worktree list")),
-            None,
-            "half an entry is not the moment"
-        );
-        assert_eq!(
-            marks("worktree list", &when, &sequence("git worktree list")),
+            marks("worktree list", &when, &Doing::command("git worktree list")),
             None,
             "with when given, the moment's words are not used"
         );
     }
 
     #[test]
+    fn a_mark_is_whole_words_and_not_their_roots() {
+        assert!(mark("es.json", "vim src/i18n/es.json"));
+        assert!(!mark("es.json", "vim package.json"), "the short word counts too");
+        assert!(!mark("packages/", "vim package.json"));
+        assert!(mark("packages/", "mkdir packages/new"));
+        assert!(mark("preflight", "./scripts/preflight.sh pr.md"), "a script goes by its name");
+        assert!(!mark("codex-image", "cp ~/.codex/generated_images/a.png b.png"));
+        assert!(!mark("bun", "rm -rf cache/bun-install"));
+        assert!(mark("MIGRATE", "./migrate up"), "case does not matter");
+    }
+
+    #[test]
+    fn a_mark_is_a_phrase_in_its_order_and_almost_unbroken() {
+        assert!(mark("cargo install", "PATH=x cargo install --path crates/cli --locked"));
+        assert!(!mark("cargo install", "vim Cargo.toml && npm install"));
+        assert!(mark("push force", "git push origin main --force"));
+        assert!(mark("push --force", "git push origin main --force"));
+        assert!(mark("git push", "git -C ../side push -u origin side"));
+        assert!(!mark("push force", "git push one two three --force"));
+        assert!(
+            !mark("worktree add", "git add . && git worktree prune"),
+            "the other way round is another phrase"
+        );
+        assert!(!mark("git add", "git worktree prune; make add"), "two commands are not one");
+        assert!(!mark("the", "anything at all"));
+    }
+
+    #[test]
+    fn looking_at_a_word_is_not_its_moment() {
+        for looks in [
+            "grep -rn migrate crates/",
+            "ls migrate && cat migrate.md",
+            "git log --grep migrate",
+            "echo \"then migrate\"",
+            "migrate --help",
+            "git commit -m \"migrate the last table\"",
+            "WHERE=/srv/migrate make test",
+        ] {
+            assert!(!mark("migrate", looks), "{looks}");
+        }
+        for does in ["cd x && ./migrate up", "URL=\"$(migrate status)\" make", "bash -c 'migrate up'"] {
+            assert!(mark("migrate", does), "{does}");
+        }
+        assert!(mark("git log", "git log -1"), "a mark that names what looks means it");
+        assert!(mark("packages/", "cat a.json > packages/new/package.json"), "writing is doing");
+    }
+
+    #[test]
     fn without_when_most_of_the_moment_has_to_be_there() {
         let moment = "before building in more than two worktrees";
-        assert!(marks(moment, &[], &sequence("cargo build in the third worktree, more to come")).is_some());
-        assert!(marks(moment, &[], &sequence("cargo build")).is_none(), "one word in five is not the moment");
+        let said = |text: &str| marks(moment, &[], &Doing::said(text)).is_some();
+        assert!(said("cargo build in the third worktree, more to come"));
+        assert!(!said("cargo build"), "one word in five is not the moment");
+        assert!(!said(&format!("cargo build {} more worktree", "then run tests again and again ".repeat(6))));
         assert!(
-            marks("deploying", &[], &sequence("deploy to production")).is_some(),
+            marks("deploying", &[], &Doing::command("deploy production")).is_some(),
             "a moment of one word needs that word"
         );
+        assert!(marks("deploying", &[], &Doing::command("cat deploy.md")).is_none());
         assert!(
-            marks("the", &[], &sequence("anything")).is_none(),
+            marks("the", &[], &Doing::said("anything")).is_none(),
             "a moment that marks nothing matches nothing"
         );
     }
 
     #[test]
-    fn the_words_of_a_mark_have_to_stand_near_each_other() {
-        let when = vec!["replace database".to_string()];
-        assert!(marks("x", &when, &sequence("replace the database with files")).is_some());
-        let script =
-            format!("s.replace(a, b) {} print the database name", "and many other words here ".repeat(6));
-        assert!(marks("x", &when, &sequence(&script)).is_none(), "a long script has every word somewhere");
-        let moment = "before building in more than two worktrees";
-        let far = format!("cargo build {} more worktree", "then run tests again and again ".repeat(6));
-        assert!(marks(moment, &[], &sequence(&far)).is_none());
-    }
-
-    #[test]
-    fn a_mark_is_a_phrase_in_its_order_and_almost_unbroken() {
-        let mark = |when: &str, doing: &str| marks("x", &[when.to_string()], &sequence(doing)).is_some();
-        assert!(mark("cargo install", "PATH=x cargo install --path crates/cli --locked"));
-        assert!(!mark(
-            "cargo install",
-            "cat Cargo.toml && cat crates/laws/Cargo.toml && ls crates && npm install"
-        ));
-        assert!(mark("push force", "git push origin main --force"));
-        assert!(!mark("push force", "git push origin main and then, much later, use the force"));
-        assert!(
-            !mark("worktree add", "git add . && git worktree list"),
-            "the other way round is another phrase"
-        );
-        assert!(mark("migrate", "./migrate up"));
-        assert!(!mark("the", "anything at all"));
-    }
-
-    #[test]
-    fn what_a_command_writes_is_not_what_it_does() {
-        let command = "python3 - <<'EOF'\ns = s.replace(a, b)  # git worktree add\nEOF\ngit status";
-        assert_eq!(act(command), "python3 - <<'EOF'\ngit status\n");
-        assert_eq!(
-            act("cat > f.txt <<-END\n\tcargo install\n\tEND\necho done"),
-            "cat > f.txt <<-END\necho done\n"
-        );
-        assert_eq!(act("git worktree add ../side"), "git worktree add ../side\n");
-        assert_eq!(
-            act("cat <<< 'cargo install'"),
-            "cat <<< 'cargo install'\n",
-            "a here-string is one line and stays"
-        );
-        assert_eq!(act("cat <<EOF\nnever closed"), "cat <<EOF\n");
+    fn whoever_asks_may_ask_in_a_sentence() {
+        let when = ["worktree add".to_string()];
+        assert!(marks("x", &when, &Doing::said("I'm about to run git worktree add for the side")).is_some());
+        assert!(marks("x", &when, &Doing::said("git worktree add ../side")).is_some());
+        assert!(marks("x", &when, &Doing::said("add a worktree")).is_none());
     }
 }
