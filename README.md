@@ -14,7 +14,9 @@
 
 **A working memory for a person and their agents. It says where things stand, what is waiting on you, what was learned, and how far each of those can be trusted.**
 
-When several agents work for you on several projects, the state of the work lives in chat scrollback and in each agent's head. Nahuali gives it one place. An agent says where its work stands and asks what it needs you to decide. You open one board, answer with one key, and the answer is where the agent looks next. What went wrong once is told to the next agent at the moment it is about to do it again.
+When several agents work for you on several projects, the state of the work lives in chat scrollback and in each agent's head. Nahuali gives it one place. An agent says where its work stands and asks what it needs you to decide. You open one board, answer with one key, and the answer is where the agent looks next. What went wrong once is told to the next agent at the moment it is about to do it again, and what goes wrong over and over is learned [without anyone writing it down](#what-keeps-going-wrong-is-learned-by-itself).
+
+Ask it a question in a sentence and every source of the answer is among its first five results for 91.9% of a public set of 470 questions, with no language model and nothing leaving your machine ([how it was measured](docs/benchmark.md)).
 
 Nothing in it is a bare statement. Every card, question and decision carries who said it, whether it was verified or only claimed, when, and at which commit.
 
@@ -23,11 +25,12 @@ Nothing in it is a bare statement. Every card, question and decision carries who
 
 ## Why
 
-These happened in one working week, and each is a failure of memory, not of the model.
+These happened in real work, and each is a failure of memory, not of the model.
 
 - After hours of work, nobody can say where things stand without digging through git and old messages.
 - A question for the person is asked at the end of a long message, goes unanswered, and is asked again ten times because it lives nowhere.
 - A lesson is written down somewhere and arrives after the mistake is made again.
+- Ninety-four agents run into the same error on the same day, and none of them knows about the others.
 - Automatic recall brings in something unrelated, once something private.
 - Nobody can tell what was verified from what an agent merely reported.
 - Writing things down costs a forced paragraph at every stop.
@@ -39,7 +42,7 @@ These happened in one working week, and each is a failure of memory, not of the 
 | Work | A named piece of work with one card: what is true now, what is done, what is next | The card is overwritten. Its past stays readable behind it, with `nahuali show NAME`. Work nobody touches in 14 days is set apart as quiet |
 | Ask | A question for you, with what it blocks and the answer the agent would give | Open and in sight until someone closes it. It never expires |
 | Decision | An answered ask | Kept, with who decided |
-| Lesson | A rule learned from a failure, with the moment it applies | Shown when that moment comes. Retired when it stops being true |
+| Lesson | A rule learned from a failure, with the moment it applies | Shown when that moment comes, in a command, in an error or, if neither shows it, by its moment when a session starts. Retired when it stops being true |
 | Note | Something worth knowing | Kept until it goes stale and is forgotten |
 
 Every one of them carries the same four marks.
@@ -404,6 +407,7 @@ This repository is kept, from its first commit, as if it were already public. Wh
 - It does not run on Windows itself. It runs on Linux inside Windows (WSL), where it has not been tried yet.
 - Meaning is a likeness, not an understanding. What is under CLOSE has to be judged by whoever asked: on real questions about one in four of the first answers there was about something else. Without the model there are only the words.
 - The hooks are for Claude Code, Codex, Antigravity (`agy`) and Cursor. Codex runs them only after you review them once, in its `/hooks`. Antigravity and Cursor cannot add words to a command they let through, so a lesson that does not stop it is said right after it. Other tools use the command or MCP.
+- What keeps failing is heard in Claude Code and in Codex only. That telling an agent helps is counted, not yet shown.
 
 ## Roadmap
 
@@ -417,6 +421,7 @@ In this order, each when it is done. There are no dates.
 6. ~~A team: several people on one memory, each seeing what reaches them.~~
 7. ~~Your own machines: each with its memory, brought together when they meet.~~
 8. ~~Releases you can install without a toolchain.~~
+9. ~~What keeps going wrong, learned by itself.~~ Next, whether telling it helps, once there are weeks of real use to count.
 
 A hosted service is not on this list. It may come one day; for now Nahuali is for one person, their agents and their own machines.
 
