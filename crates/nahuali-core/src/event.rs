@@ -198,7 +198,12 @@ pub struct Forget {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Shown {
     pub lessons: Vec<String>,
-    /// The marks that brought them. Until 0.2.0, the start of the command.
+    /// The marks that brought them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub marks: Vec<String>,
+    /// Always empty since 0.2.0, and written because a reader from before
+    /// needs it. It was the start of the command, which can hold a secret.
+    #[serde(default)]
     pub doing: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,

@@ -131,10 +131,10 @@ pub fn check(argv: &[String]) -> Result<String, Failure> {
             out
         };
         crate::uses::count("lessons", applies.len());
-        let marks = applies.iter().flat_map(|a| a.because.clone()).collect::<Vec<_>>().join(", ");
+        let marks = applies.iter().flat_map(|a| a.because.clone()).collect::<Vec<_>>();
         (out, applies.iter().map(|a| a.lesson.id.clone()).collect::<Vec<String>>(), marks)
     };
-    mind.shown(sig, names, &marks, args.value("session").map(str::to_string), false)?;
+    mind.shown(sig, names, marks, args.value("session").map(str::to_string), false)?;
     Ok(out)
 }
 

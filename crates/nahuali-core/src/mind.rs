@@ -458,15 +458,15 @@ impl<J: Journal> Mind<J> {
         &mut self,
         sig: Signature,
         lessons: Vec<String>,
-        marks: &str,
+        marks: Vec<String>,
         session: Option<String>,
         stopped: bool,
     ) -> Result<(), Error> {
         if lessons.is_empty() {
             return Ok(());
         }
-        let doing: String = clean(marks).chars().take(LINE).collect();
-        self.write(sig, What::Shown(Shown { lessons, doing, session, stopped })).map(|_| ())
+        self.write(sig, What::Shown(Shown { lessons, marks, doing: String::new(), session, stopped }))
+            .map(|_| ())
     }
 
     /// Close an ask that no longer needs an answer.

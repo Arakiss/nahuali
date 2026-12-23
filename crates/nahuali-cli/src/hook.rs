@@ -284,7 +284,7 @@ fn pre_tool(
                  If the lesson is no longer true: nahuali retire NAME \"why\".",
             );
         }
-        let marks = applies.iter().flat_map(|a| a.because.clone()).collect::<Vec<_>>().join(", ");
+        let marks = applies.iter().flat_map(|a| a.because.clone()).collect::<Vec<_>>();
         (said, applies.iter().map(|a| a.lesson.id.clone()).collect::<Vec<_>>(), marks, stops)
     };
     let sig = Signature {
@@ -302,7 +302,7 @@ fn pre_tool(
     crate::uses::count("told", names.len());
     crate::uses::count("stopped", usize::from(stops));
     // If the showing cannot be recorded, it is still shown.
-    let _ = mind.shown(sig, names, &marks, session, stops);
+    let _ = mind.shown(sig, names, marks, session, stops);
     if stops {
         return Some(refusing(shape, said));
     }

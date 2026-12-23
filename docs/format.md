@@ -85,7 +85,7 @@ the session that is reading says `this session` instead, and in `status
 | `retire` | `lesson`, `why` | The lesson stopped being true. |
 | `note` | `note`, `text`, and optionally `tags`, `about` | Keeps something worth knowing. |
 | `forget` | `note`, `why` | The note went stale or was wrong. |
-| `shown` | `lessons`, `doing`, and optionally `session`, `stopped` | Lessons were shown to someone about to act. `doing` holds the marks that brought them, never the command. Written by the machine. |
+| `shown` | `lessons`, `marks`, `doing`, and optionally `session`, `stopped` | Lessons were shown to someone about to act, brought by those `marks`. `doing` is empty: until 0.2.0 it held the start of the command, and a reader from then needs it there. Written by the machine. |
 
 `status` is `"moving"`, `"not-started"`, `"done"` or `{"blocked":"by what"}`.
 "Waiting on the person" is never written: a work waits while an open ask
@@ -145,7 +145,7 @@ per session; the second time it goes through. Every showing is an event,
 so a lesson knows how often it was shown and how often it stopped an act.
 The event holds the marks that brought the lesson and nothing else of the
 command: a command can carry a password, and events are kept and go to
-other machines. Until 0.2.0 it held the first 280 characters.
+other machines. Until 0.2.0 it held its first 280 characters.
 
 ## What can be searched
 

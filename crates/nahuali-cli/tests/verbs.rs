@@ -866,7 +866,10 @@ fn what_a_command_says_is_never_kept() {
     assert!(!desk.before("s1", secret).is_null());
     desk.run(&["check", secret]).ok();
     let events = desk.run(&["export"]).ok();
-    assert!(events.contains(r#""doing":"migrate up""#), "the mark that brought it is kept: {events}");
+    assert!(
+        events.contains(r#""marks":["migrate up"],"doing":"""#),
+        "the mark that brought it is kept: {events}"
+    );
     for word in ["hunter2", "s3cr3t", "db.example.com", "--token"] {
         assert!(!events.contains(word), "`{word}` of a command was kept: {events}");
     }

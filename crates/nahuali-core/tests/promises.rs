@@ -511,8 +511,14 @@ fn a_lesson_that_stops_comes_first_and_a_retired_one_is_gone() {
         .collect();
     assert_eq!(order, [stops.id.as_str(), told.id.as_str()]);
 
-    m.shown(agent(2, "atlas"), vec![stops.id.clone()], "run migrate now", Some("session-1".into()), true)
-        .unwrap();
+    m.shown(
+        agent(2, "atlas"),
+        vec![stops.id.clone()],
+        vec!["migrate".into()],
+        Some("session-1".into()),
+        true,
+    )
+    .unwrap();
     let seen = m.state().lesson(&stops.id).unwrap();
     assert_eq!((seen.shown, seen.stopped), (1, 1), "the stop is recorded");
     assert!(seen.sessions.contains("session-1"));
