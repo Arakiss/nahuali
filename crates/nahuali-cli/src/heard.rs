@@ -94,6 +94,10 @@ pub struct Known {
     pub agents: usize,
     /// Of which tools.
     pub tools: BTreeSet<String>,
+    /// How many agents were told of it when they started, and how many of
+    /// those ran into it all the same.
+    pub told: usize,
+    pub despite: usize,
 }
 
 /// Whether this is stopped, by `NAHUALI_FAILURES=off`.
@@ -275,6 +279,23 @@ fn unwrapped(error: &str) -> String {
     format!("{what}: {}", why.lines().next().unwrap_or_default().trim_end_matches(['"', '\\', ')', '}', ' ']))
 }
 
+/// What stands for a failure where only which one it is matters.
+fn mark(sign: &str) -> String {
+    let hash =
+        sign.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+    format!("{hash:016x}")
+}
+
+/// Keep that an agent was told of these when it started. Without it nobody
+/// could say whether telling helps.
+pub fn told(local: &Path, agent: &Agent, project: &str, now: Time, known: &[Known]) {
+    let marks: Vec<String> = known.iter().map(|k| mark(&k.sign)).collect();
+    let line =
+        json!({ "at": now.0, "tool": agent.tool, "agent": agent.name, "project": project, "told": marks });
+    let _ = private_dir(&kept_in(local))
+        .and_then(|()| private_file(&file_of(local, now), true)?.write_all(format!("{line}\n").as_bytes()));
+}
+
 /// The file of the thirty days a moment is in.
 fn file_of(local: &Path, at: Time) -> PathBuf {
     kept_in(local).join(format!("{}.jsonl", at.0 / KEPT))
@@ -311,21 +332,22 @@ pub fn known(local: &Path, project: &str, tool: Option<&str>, now: Time) -> Vec<
         here: BTreeSet<String>,
         projects: BTreeSet<String>,
         tools: BTreeSet<String>,
+        /// When each agent last ran into it.
+        last: BTreeMap<String, u64>,
     }
     if off() {
         return Vec::new();
     }
     let mut seen: BTreeMap<String, Seen> = BTreeMap::new();
+    // Which agents were told of each when they started, and when first.
+    let mut told: BTreeMap<String, BTreeMap<String, u64>> = BTreeMap::new();
     let since = now.0.saturating_sub(LATELY);
     let files: BTreeSet<PathBuf> = [Time(since), now].into_iter().map(|at| file_of(local, at)).collect();
     for text in files.iter().filter_map(|f| fs::read_to_string(f).ok()) {
         for line in text.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()) {
-            let (Some(at), Some(sign), Some(agent), Some(of)) = (
-                line["at"].as_u64(),
-                line["sign"].as_str(),
-                line["agent"].as_str(),
-                line["project"].as_str(),
-            ) else {
+            let (Some(at), Some(agent), Some(of)) =
+                (line["at"].as_u64(), line["agent"].as_str(), line["project"].as_str())
+            else {
                 continue;
             };
             // Before 0.6.0 there was one.
@@ -333,9 +355,14 @@ pub fn known(local: &Path, project: &str, tool: Option<&str>, now: Time) -> Vec<
             if at < since || at > now.0 || tool.is_some_and(|tool| tool != by) {
                 continue;
             }
+            for mark in line["told"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                told.entry(mark.to_string()).or_default().entry(agent.to_string()).or_insert(at);
+            }
+            let Some(sign) = line["sign"].as_str() else { continue };
             let one = seen.entry(sign.to_string()).or_default();
             one.agents.insert(agent.to_string());
             one.tools.insert(by.to_string());
+            one.last.insert(agent.to_string(), at);
             one.projects.insert(of.to_string());
             if of == project {
                 one.here.insert(agent.to_string());
@@ -350,7 +377,9 @@ pub fn known(local: &Path, project: &str, tool: Option<&str>, now: Time) -> Vec<
         .map(|(sign, one)| {
             let everywhere = one.projects.len() >= OFTEN;
             let agents = if everywhere { one.agents.len() } else { one.here.len() };
-            Known { sign, agents, tools: one.tools }
+            let told = told.remove(&mark(&sign)).unwrap_or_default();
+            let despite = told.iter().filter(|(who, at)| one.last.get(*who).is_some_and(|l| l >= at)).count();
+            Known { sign, agents, tools: one.tools, told: told.len(), despite }
         })
         .collect();
     known.retain(|one| !is_ordinary(&one.sign));
@@ -430,7 +459,9 @@ mod tests {
             [Known {
                 sign: "fatal: … already exists".into(),
                 agents: 3,
-                tools: BTreeSet::from([CLAUDE.to_string()])
+                tools: BTreeSet::from([CLAUDE.to_string()]),
+                told: 0,
+                despite: 0,
             }]
         );
         assert!(known(&place.0, "borealis", None, NOW).is_empty(), "it is atlas's own");
@@ -442,6 +473,29 @@ mod tests {
         assert!(listen(&place.0, &fourth, "atlas", NOW).is_empty(), "nothing new failed");
         place.fails(&fourth, "t2", "fatal: '/w/again' already exists");
         assert!(listen(&place.0, &fourth, "atlas", NOW).is_empty(), "it was told already");
+    }
+
+    #[test]
+    fn whether_telling_helped_is_known() {
+        let place = Place::new("helped");
+        for name in ["a", "b", "c"] {
+            let agent = place.agent(name);
+            place.fails(&agent, "t1", "fatal: '/w/x' already exists");
+            listen(&place.0, &agent, "atlas", NOW);
+        }
+        let all = known(&place.0, "atlas", None, NOW);
+        for (name, runs_into_it) in [("d", false), ("e", true), ("f", false)] {
+            let agent = place.agent(name);
+            told(&place.0, &agent, "atlas", NOW, &all);
+            if runs_into_it {
+                place.fails(&agent, "t1", "fatal: '/w/y' already exists");
+                listen(&place.0, &agent, "atlas", NOW);
+            }
+        }
+        // One that had run into it before it was told is no proof against.
+        told(&place.0, &place.agent("a"), "atlas", Time(NOW.0 + 5), &all);
+        let one = &known(&place.0, "atlas", None, Time(NOW.0 + 9))[0];
+        assert_eq!((one.agents, one.told, one.despite), (4, 4, 1));
     }
 
     #[test]

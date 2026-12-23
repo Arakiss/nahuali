@@ -182,10 +182,11 @@ nahuali learn "Name the worktree after the branch" --fails "fatal already exists
 atlas · what keeps going wrong, in the last seven days
 
     4 agents of claude-code  fatal: … already exists
+              told to 2 when they started; 1 ran into it all the same
               lesson:q7m2xd  Name the worktree after the branch
 ```
 
-Played again over those 28 days, the five lines would have named 29% of all failures in Claude Code before they happened, and 40% in Codex, where a single one had stopped 244 agents. Whether an agent then avoids them is not measured yet.
+Played again over those 28 days, the five lines would have named 29% of all failures in Claude Code before they happened, and 40% in Codex, where a single one had stopped 244 agents. Whether an agent then avoids them is counted from 0.7.0 on: `nahuali failing` says how many were told when they started, and how many of those ran into it all the same.
 
 | Rule | In practice |
 | --- | --- |
