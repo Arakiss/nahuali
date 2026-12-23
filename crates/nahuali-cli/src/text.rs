@@ -171,10 +171,10 @@ impl Report<'_> {
             for ask in &asks {
                 let name = format!("{}ask:{}", self.place(&ask.marks), ask.id);
                 let pad = " ".repeat(name.chars().count() + 4);
-                out.push_str(&format!("  {name}  {}\n", ask.question));
+                out.push_str(&format!("  {name}  {}\n", start(&ask.question, SHOWN)));
                 let mut about = Vec::new();
                 if let Some(blocks) = &ask.blocks {
-                    about.push(format!("blocks {blocks}"));
+                    about.push(format!("blocks {}", start(blocks, GLANCE)));
                 }
                 if let Some(work) = &ask.work {
                     about.push(format!("holds {work}"));
@@ -183,7 +183,7 @@ impl Report<'_> {
                     about.push(format!("for {to}"));
                 }
                 if let Some(recommends) = &ask.recommends {
-                    about.push(format!("recommends {recommends}"));
+                    about.push(format!("recommends {}", start(recommends, SHOWN)));
                 }
                 if !about.is_empty() {
                     out.push_str(&format!("{pad}{}\n", about.join(" · ")));
@@ -198,12 +198,14 @@ impl Report<'_> {
                 let Some((how, marks)) = &ask.closed else { continue };
                 let name = format!("{}ask:{}", self.place(&ask.marks), ask.id);
                 let pad = " ".repeat(name.chars().count() + 4);
-                out.push_str(&format!("  {name}  {}\n", ask.question));
+                out.push_str(&format!("  {name}  {}\n", start(&ask.question, SHOWN)));
                 match how {
                     Closed::Answered(text) => {
+                        let text = start(text, SHOWN);
                         out.push_str(&format!("{pad}answer: {text}\n{pad}decided by {}\n", self.said(marks)))
                     }
                     Closed::Withdrawn(why) => {
+                        let why = start(why, SHOWN);
                         out.push_str(&format!("{pad}withdrawn: {why}\n{pad}by {}\n", self.said(marks)))
                     }
                 }

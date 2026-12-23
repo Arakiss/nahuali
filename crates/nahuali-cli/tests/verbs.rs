@@ -1772,6 +1772,13 @@ fn a_long_line_is_kept_whole_and_shown_by_its_start() {
     let note = desk.run(&["note", "The audit is on the 20th"]).ok();
     let name = note.split_whitespace().next().unwrap();
     assert!(desk.run(&["show", name]).ok().contains("The audit is on the 20th"));
+    let ask = desk.run(&["ask", &format!("Which? {long}"), "--recommends", &long]).ok();
+    let ask = ask.split_whitespace().next().unwrap().to_string();
+    assert!(!desk.run(&["status"]).ok().contains("and the end of it"), "a question too");
+    assert_eq!(desk.run(&["show", &ask]).ok().matches("and the end of it").count(), 2);
+    desk.run(&["answer", &ask, &long]).ok();
+    assert!(!desk.run(&["status"]).ok().contains("and the end of it"), "and an answer");
+    assert!(desk.run(&["show", &ask]).ok().contains("and the end of it"));
     assert!(desk.run(&["show", "ghost"]).err.contains("no work called `ghost`"));
 }
 
