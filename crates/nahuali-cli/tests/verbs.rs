@@ -1963,6 +1963,7 @@ fn what_keeps_failing_is_learned_without_anyone_writing_it_down() {
     // When it happens to it all the same, it is told once, and how to leave
     // what avoids it.
     record_failure(&record("s4"), "t1", "Exit code 128\nfatal: '/w/s4' already exists");
+    record_failure(&record("s4"), "t9", "error: something of this one time alone");
     let said = claude(&desk, "pre-tool", "s4", none.clone());
     assert!(said.contains("stopped 3 other agents") && said.contains("--fails"), "{said}");
     assert_eq!(claude(&desk, "pre-tool", "s4", none.clone()), "", "once");

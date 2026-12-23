@@ -237,7 +237,7 @@ fn run(kind: &str, input: &Value, tool: Option<&str>) -> Option<String> {
         }
         "pre-tool" => {
             let now = Time::from_millis(env::now_ms());
-            let failed = agent.and_then(|agent| heard::listen(&local, &agent, &project, now));
+            let failed = agent.map(|agent| heard::listen(&local, &agent, &project, now)).unwrap_or_default();
             pre_tool(mind, &project, &given, me, tool, shape, &local, told_to, failed)
         }
         "prompt" => {
@@ -335,7 +335,7 @@ fn pre_tool(
     shape: Tool,
     local: &Path,
     told_to: Option<String>,
-    failed: Option<heard::Failed>,
+    failed: Vec<heard::Failed>,
 ) -> Option<String> {
     let doing = match &given.command {
         Some(command) => command.clone(),
@@ -352,28 +352,29 @@ fn pre_tool(
     };
     let (said, names, marks, stops) = {
         // What has just gone wrong: a lesson about it, or that it keeps on.
-        let after: Vec<&nahuali_core::Lesson> = failed.as_ref().map_or_else(Vec::new, |failed| {
-            let about = mind.state().about_failure(Scope::Project(project), &failed.error);
-            about.into_iter().filter(|l| new(l)).take(2).collect()
-        });
-        let mut before = String::new();
-        if let Some(failed) = &failed {
-            if !after.is_empty() {
-                before.push_str("nahuali · learned before, about what has just failed\n");
-                for lesson in &after {
-                    before.push_str(&text::lesson_block(lesson, &[], None, now));
-                }
-            } else if failed.agents > 0
-                && mind.state().about_failure(Scope::Project(project), &failed.error).is_empty()
-            {
-                crate::uses::count("again", 1);
-                before.push_str(&format!(
-                    "nahuali · what has just failed also stopped {} other agents in the last 7 days, and nobody left \
-                     how to avoid it: \"{}\". If you find out: nahuali learn \"WHAT TO DO INSTEAD\" --fails \"WORDS OF \
-                     THE ERROR\" (--everywhere if it is not about this project)\n",
-                    failed.agents, failed.sign
-                ));
+        let about =
+            |failed: &heard::Failed| mind.state().about_failure(Scope::Project(project), &failed.error);
+        let mut after: Vec<&nahuali_core::Lesson> = Vec::new();
+        for lesson in failed.iter().flat_map(about).filter(|l| new(l)) {
+            if after.len() < 2 && !after.iter().any(|l| l.id == lesson.id) {
+                after.push(lesson);
             }
+        }
+        let again = failed.iter().find(|f| f.agents > 0 && about(f).is_empty());
+        let mut before = String::new();
+        if !after.is_empty() {
+            before.push_str("nahuali · learned before, about what has just failed\n");
+            for lesson in &after {
+                before.push_str(&text::lesson_block(lesson, &[], None, now));
+            }
+        } else if let Some(failed) = again {
+            crate::uses::count("again", 1);
+            before.push_str(&format!(
+                "nahuali · what has just failed also stopped {} other agents in the last 7 days, and nobody left \
+                 how to avoid it: \"{}\". If you find out: nahuali learn \"WHAT TO DO INSTEAD\" --fails \"WORDS OF \
+                 THE ERROR\" (--everywhere if it is not about this project)\n",
+                failed.agents, failed.sign
+            ));
         }
         let applies: Vec<_> = crate::more::told(&mind, project, &doing, false)
             .into_iter()

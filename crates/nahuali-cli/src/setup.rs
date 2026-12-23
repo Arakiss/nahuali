@@ -42,13 +42,16 @@ fn with_hooks(mut settings: Value, exe: &str, tool: &str, remove: bool) -> Value
             continue;
         }
         let mut entries: Vec<Value> = settings["hooks"][event].as_array().cloned().unwrap_or_default();
+        let at = entries.iter().position(ours);
         entries.retain(|entry| !ours(entry));
         if !remove {
             let mut entry = json!({ "hooks": [{ "type": "command", "command": format!("\"{exe}\" hook {call} {tool}"), "timeout": 5 }] });
             if let Some(matcher) = matcher {
                 entry["matcher"] = json!(matcher);
             }
-            entries.push(entry);
+            // Where it was: Codex trusts a hook by its place, and one that
+            // moves takes with it the trust in whoever is behind.
+            entries.insert(at.unwrap_or(entries.len()), entry);
         }
         if entries.is_empty() {
             if let Some(hooks) = settings["hooks"].as_object_mut() {
@@ -107,13 +110,14 @@ fn with_cursor_hooks(mut hooks: Value, exe: &str, remove: bool) -> Value {
         ("postToolUse", "post-tool", Some("Shell")),
     ] {
         let mut entries: Vec<Value> = hooks["hooks"][event].as_array().cloned().unwrap_or_default();
+        let at = entries.iter().position(ours);
         entries.retain(|entry| !ours(entry));
         if !remove {
             let mut entry = json!({ "command": format!("\"{exe}\" hook {call} cursor"), "timeout": 5 });
             if let Some(matcher) = matcher {
                 entry["matcher"] = json!(matcher);
             }
-            entries.push(entry);
+            entries.insert(at.unwrap_or(entries.len()), entry);
         }
         if entries.is_empty() {
             if let Some(all) = hooks["hooks"].as_object_mut() {
@@ -325,6 +329,20 @@ pub fn setup(argv: &[String]) -> Result<String, Failure> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hook_keeps_its_place_among_those_of_others() {
+        // Codex trusts a hook by its place in the file.
+        let mut mixed = with_hooks(json!({}), "/bin/nahuali", "codex", false);
+        let after = json!({ "hooks": [{ "type": "command", "command": "theirs" }] });
+        mixed["hooks"]["SessionStart"].as_array_mut().unwrap().push(after.clone());
+        assert_eq!(with_hooks(mixed.clone(), "/bin/nahuali", "codex", false), mixed, "nothing moves");
+        let moved = with_hooks(mixed, "/opt/nahuali", "codex", false);
+        assert_eq!(moved["hooks"]["SessionStart"][1], after, "nor when ours changes");
+        let mut mixed = with_cursor_hooks(json!({}), "/bin/nahuali", false);
+        mixed["hooks"]["sessionStart"].as_array_mut().unwrap().push(json!({ "command": "theirs" }));
+        assert_eq!(with_cursor_hooks(mixed.clone(), "/bin/nahuali", false), mixed);
+    }
 
     #[test]
     fn hooks_go_in_once_and_come_out_leaving_the_rest_as_it_was() {

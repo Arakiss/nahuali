@@ -142,32 +142,34 @@ fn write_mark(path: &Path, mark: &Mark) -> std::io::Result<()> {
         .write_all(json!({ "upto": mark.upto, "told": mark.told }).to_string().as_bytes())
 }
 
-/// What failed since the last time, kept, and the last of it that is known:
-/// each is given back once to each agent.
-pub fn listen(local: &Path, agent: &Agent, project: &str, now: Time) -> Option<Failed> {
-    if off() {
-        return None;
-    }
+/// What failed since the last time, kept. Given back is what this agent was
+/// not told of before, the newest first.
+pub fn listen(local: &Path, agent: &Agent, project: &str, now: Time) -> Vec<Failed> {
+    if off() { Vec::new() } else { heard(local, agent, project, now).unwrap_or_default() }
+}
+
+fn heard(local: &Path, agent: &Agent, project: &str, now: Time) -> Option<Vec<Failed>> {
     let place = mark_of(local, agent);
     let mut mark = read_mark(&place);
     let (text, upto) = since(&agent.record, mark.upto)?;
     mark.upto = Some(upto);
     let errors = if agent.tool == CODEX { failures_of_codex(&text) } else { failures(&text) };
-    let mut last = None;
-    if !errors.is_empty() {
-        let signs: Vec<(String, String)> =
-            errors.into_iter().filter_map(|e| Some((fails::sign(&e)?, e))).collect();
+    let signs: Vec<(String, String)> =
+        errors.into_iter().filter_map(|e| Some((fails::sign(&e)?, e))).collect();
+    let mut new = Vec::new();
+    if !signs.is_empty() {
         // Those before this one: an agent is not told that it is often itself.
         let before = known(local, project, Some(agent.tool), now);
         keep(local, agent, project, now, signs.iter().map(|(sign, _)| sign)).ok()?;
-        last = signs.into_iter().rev().find(|(sign, _)| !mark.told.contains(sign)).map(|(sign, error)| {
-            mark.told.insert(sign.clone());
-            let agents = before.iter().find(|k| k.sign == sign).map_or(0, |k| k.agents);
-            Failed { sign, error, agents }
-        });
+        for (sign, error) in signs.into_iter().rev() {
+            if mark.told.insert(sign.clone()) {
+                let agents = before.iter().find(|k| k.sign == sign).map_or(0, |k| k.agents);
+                new.push(Failed { sign, error, agents });
+            }
+        }
     }
     write_mark(&place, &mark).ok()?;
-    last
+    Some(new)
 }
 
 /// A failure that has just happened.
@@ -420,7 +422,7 @@ mod tests {
         for (i, name) in ["a", "b", "c"].iter().enumerate() {
             let agent = place.agent(name);
             place.fails(&agent, "t1", &format!("fatal: '/w/{name}' already exists"));
-            let failed = listen(&place.0, &agent, "atlas", NOW).unwrap();
+            let failed = listen(&place.0, &agent, "atlas", NOW).remove(0);
             assert_eq!(failed.agents, 0, "agent {i}: not yet one that keeps happening");
         }
         assert_eq!(
@@ -436,10 +438,10 @@ mod tests {
 
         let fourth = place.agent("d");
         place.fails(&fourth, "t1", "fatal: '/w/other' already exists");
-        assert_eq!(listen(&place.0, &fourth, "atlas", NOW).unwrap().agents, 3);
-        assert!(listen(&place.0, &fourth, "atlas", NOW).is_none(), "nothing new failed");
+        assert_eq!(listen(&place.0, &fourth, "atlas", NOW)[0].agents, 3);
+        assert!(listen(&place.0, &fourth, "atlas", NOW).is_empty(), "nothing new failed");
         place.fails(&fourth, "t2", "fatal: '/w/again' already exists");
-        assert!(listen(&place.0, &fourth, "atlas", NOW).is_none(), "it was told already");
+        assert!(listen(&place.0, &fourth, "atlas", NOW).is_empty(), "it was told already");
     }
 
     #[test]
@@ -473,9 +475,9 @@ mod tests {
         ];
         let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
         fs::write(&agent.record, &text).unwrap();
-        assert!(listen(&place.0, &agent, "atlas", NOW).is_none());
+        assert!(listen(&place.0, &agent, "atlas", NOW).is_empty());
         place.fails(&agent, "t", error);
-        assert!(listen(&place.0, &agent, "atlas", NOW).is_some());
+        assert!(!listen(&place.0, &agent, "atlas", NOW).is_empty());
         let kept = fs::read_to_string(file_of(&place.0, NOW)).unwrap();
         assert_eq!(kept.lines().count(), 1);
         assert!(!kept.contains("hunter2"), "{kept}");
@@ -490,9 +492,9 @@ mod tests {
         place.fails(&agent, "t1", "fatal: '/w/a' already exists");
         let whole = fs::read_to_string(&agent.record).unwrap();
         fs::write(&agent.record, &whole[..whole.len() - 9]).unwrap();
-        assert!(listen(&place.0, &agent, "atlas", NOW).is_none());
+        assert!(listen(&place.0, &agent, "atlas", NOW).is_empty());
         fs::write(&agent.record, &whole).unwrap();
-        assert!(listen(&place.0, &agent, "atlas", NOW).is_some());
+        assert!(!listen(&place.0, &agent, "atlas", NOW).is_empty());
     }
 
     #[test]
