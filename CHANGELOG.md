@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **failures:** `nahuali failing` says how many agents were told of a failure
+  when they started, and how many of those ran into it all the same. It counts
+  from this version on
+
 ## [0.6.0] - 2026-12-23
 
 What did not reach an agent, now does.

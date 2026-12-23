@@ -509,6 +509,12 @@ pub fn failing(state: &State, scope: Scope<'_>, known: &[crate::heard::Known], w
         let tools = one.tools.iter().map(String::as_str).collect::<Vec<_>>().join(", ");
         let of = if whose { format!(" of {tools}") } else { String::new() };
         out.push_str(&format!("  {:>3} agents{of}  {}\n", one.agents, one.sign));
+        if whose && one.told > 0 {
+            out.push_str(&format!(
+                "              told to {} when they started; {} ran into it all the same\n",
+                one.told, one.despite
+            ));
+        }
         for lesson in state.about_failure(scope, &one.sign).into_iter().take(2) {
             out.push_str(&format!("              lesson:{}  {}\n", lesson.id, start(&lesson.rule, SHOWN)));
         }

@@ -229,10 +229,11 @@ fn run(kind: &str, input: &Value, tool: Option<&str>) -> Option<String> {
             if compacted && let Some(who) = &told_to {
                 forgot(&local, who);
             }
-            session_start(&mind, &project, &me, &local, compacted, tool).map(|said| starting(shape, said))
+            session_start(&mind, &project, &me, &local, compacted, tool, agent.as_ref())
+                .map(|said| starting(shape, said))
         }
         "subagent-start" => {
-            let said = failing(&mind, &project, &local, tool)?;
+            let said = failing(&mind, &project, &local, tool, agent.as_ref())?;
             Some(between(shape, "SubagentStart", format!("nahuali · {said}")))
         }
         "pre-tool" => {
@@ -277,13 +278,23 @@ fn since_compacted(local: &Path, who: &str) -> Time {
 }
 
 /// What keeps going wrong here, for whoever starts.
-fn failing(mind: &Mind<Remote>, project: &str, local: &Path, tool: Option<&str>) -> Option<String> {
-    let mut known = heard::known(local, project, tool, Time::from_millis(env::now_ms()));
+fn failing(
+    mind: &Mind<Remote>,
+    project: &str,
+    local: &Path,
+    tool: Option<&str>,
+    agent: Option<&heard::Agent>,
+) -> Option<String> {
+    let now = Time::from_millis(env::now_ms());
+    let mut known = heard::known(local, project, tool, now);
     known.truncate(heard::SAID);
     if known.is_empty() {
         return None;
     }
     crate::uses::count("failing", known.len());
+    if let Some(agent) = agent {
+        heard::told(local, agent, project, now, &known);
+    }
     let list = text::failing(mind.state(), Scope::Project(project), &known, false);
     Some(format!("these failures keep stopping agents here, in the last 7 days. Do not repeat them\n{list}"))
 }
@@ -295,6 +306,7 @@ fn session_start(
     local: &Path,
     compacted: bool,
     tool: Option<&str>,
+    agent: Option<&heard::Agent>,
 ) -> Option<String> {
     let now = Time::from_millis(env::now_ms());
     let report = text::Report {
@@ -316,7 +328,7 @@ fn session_start(
     // After a compaction, what this session itself wrote down, whole: the
     // conversation it came from is gone.
     let own = compacted.then(|| report.own()).flatten();
-    let failing = failing(mind, project, local, tool).map(|f| format!("nahuali · {f}"));
+    let failing = failing(mind, project, local, tool, agent).map(|f| format!("nahuali · {f}"));
     // Lessons for everywhere alone say nothing of a project that holds nothing.
     let held = board.is_some()
         || report.state.lessons(report.scope).iter().any(|l| !l.everywhere && l.marks.project == project);

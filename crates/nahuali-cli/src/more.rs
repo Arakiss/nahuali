@@ -365,7 +365,7 @@ pub fn failing(argv: &[String]) -> Result<String, Failure> {
             .iter()
             .map(|k| {
                 let lessons = mind.state().about_failure(Scope::Project(&project), &k.sign);
-                json!({ "fails": k.sign, "agents": k.agents, "tools": k.tools,
+                json!({ "fails": k.sign, "agents": k.agents, "tools": k.tools, "told": k.told, "despite": k.despite,
                         "lessons": lessons.iter().map(|l| &l.id).collect::<Vec<_>>() })
             })
             .collect();
