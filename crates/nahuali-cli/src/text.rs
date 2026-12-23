@@ -43,6 +43,10 @@ impl Report<'_> {
         self.state.works(self.scope, self.now)
     }
 
+    fn quiet(&self, work: &Work) -> bool {
+        self.state.standing_at(work, self.now) == Standing::Quiet
+    }
+
     fn decided(&self) -> Vec<&Ask> {
         self.state.closed_asks(self.scope, Time(self.now.0.saturating_sub(DECIDED_FOR)))
     }
@@ -88,10 +92,16 @@ impl Report<'_> {
     /// ask, open work or decision is held. Lessons do not count: they
     /// arrive at their moment, not at the start.
     pub fn brief(&self, budget: &Budget) -> Option<String> {
-        let mut open: Vec<&Work> = self.works().into_iter().filter(|w| w.status != Status::Done).collect();
+        let (mut quiet, mut open): (Vec<&Work>, Vec<&Work>) =
+            self.works().into_iter().filter(|w| w.status != Status::Done).partition(|w| self.quiet(w));
         let decided = self.decided();
-        if self.asks().is_empty() && open.is_empty() && decided.is_empty() {
+        if self.asks().is_empty() && open.is_empty() && quiet.is_empty() && decided.is_empty() {
             return None;
+        }
+        // Work taken up again after a long while: what was said last is all
+        // there is to start from.
+        if open.is_empty() {
+            open = std::mem::take(&mut quiet);
         }
         let mut recent = open.clone();
         recent.sort_by_key(|w| std::cmp::Reverse(w.marks.at));
@@ -112,17 +122,22 @@ impl Report<'_> {
         let all = open.len();
         open.retain(|w| kept.contains(&w.slug.as_str()));
         let told = decided.len().min(budget.decided);
-        let mut out = self.board(&open, &decided[..told], (all - open.len(), decided.len() - told));
+        let mut out =
+            self.board(&open, &decided[..told], (all + quiet.len() - open.len(), decided.len() - told));
         let count = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
         let mut left = Vec::new();
         if all > open.len() {
             left.push(count(all - open.len(), "more piece of work", "more pieces of work"));
         }
+        if !quiet.is_empty() {
+            let one = "piece of work nobody has touched in 14 days";
+            left.push(count(quiet.len(), one, "pieces of work nobody has touched in 14 days"));
+        }
         if decided.len() > told {
             left.push(count(decided.len() - told, "more decision", "more decisions"));
         }
         if !left.is_empty() {
-            out.push_str(&format!("\n+{} · `nahuali status` shows them all\n", left.join(" and ")));
+            out.push_str(&format!("\n+{} · `nahuali status` shows them all\n", left.join(", +")));
         }
         Some(out)
     }
@@ -212,6 +227,7 @@ impl Report<'_> {
     /// The work part of the board.
     fn works_text(&self, works: &[&Work]) -> String {
         let mut out = String::new();
+        let (quiet, works): (Vec<&Work>, Vec<&Work>) = works.iter().partition(|w| self.quiet(w));
         if !works.is_empty() {
             out.push_str("\nWORK\n");
             // One column for the names, as wide as the longest.
@@ -220,18 +236,22 @@ impl Report<'_> {
                 .map(|w| self.place(&w.marks).chars().count() + w.slug.chars().count())
                 .max()
                 .unwrap_or(0);
-            for work in works {
+            for work in &works {
                 let name = format!("{:<wide$}", format!("{}{}", self.place(&work.marks), work.slug));
                 let pad = " ".repeat(wide + 4);
-                let standing = match self.state.standing(work) {
+                let standing = match self.state.standing_at(work, self.now) {
                     Standing::Blocked(why) => format!("blocked by {why}"),
                     Standing::Waiting(asks) => format!("waiting on ask:{}", asks.join(", ask:")),
                     other => other.word().to_string(),
                 };
-                let line = if work.line.is_empty() { String::new() } else { format!(" · {}", work.line) };
+                let line = if work.line.is_empty() {
+                    String::new()
+                } else {
+                    format!(" · {}", start(&work.line, SHOWN))
+                };
                 out.push_str(&format!("  {name}  {standing}{line}\n"));
                 if let Some(goal) = &work.goal {
-                    out.push_str(&format!("{pad}goal: {goal}\n"));
+                    out.push_str(&format!("{pad}goal: {}\n", start(goal, SHOWN)));
                 }
                 if let Some(last) = work.done.last() {
                     let more = if work.done.len() > 1 {
@@ -239,13 +259,32 @@ impl Report<'_> {
                     } else {
                         String::new()
                     };
-                    out.push_str(&format!("{pad}done: {last}{more}\n"));
+                    out.push_str(&format!("{pad}done: {}{more}\n", start(last, SHOWN)));
                 }
                 if !work.next.is_empty() {
-                    out.push_str(&format!("{pad}next: {}\n", work.next.join("; ")));
+                    out.push_str(&format!(
+                        "{pad}next: {}\n",
+                        work.next.iter().map(|n| start(n, SHOWN)).collect::<Vec<_>>().join("; ")
+                    ));
                 }
                 out.push_str(&format!("{pad}{}\n", self.marks(&work.marks)));
             }
+        }
+        if !quiet.is_empty() {
+            out.push_str("\nQUIET (nobody has touched it in 14 days; what it says may not be true)\n");
+            for work in &quiet {
+                let name = format!("{}{}", self.place(&work.marks), work.slug);
+                let line = if work.line.is_empty() {
+                    String::new()
+                } else {
+                    format!(" · {}", start(&work.line, GLANCE))
+                };
+                let (who, ago) = (who(&work.marks), work.marks.at.ago(self.now));
+                out.push_str(&format!("  {name}  {who} · {ago}{line}\n"));
+            }
+            out.push_str(
+                "  `nahuali show NAME` says what it was; `nahuali update NAME --status done` closes it\n",
+            );
         }
         out
     }
@@ -279,11 +318,12 @@ impl Report<'_> {
             .works()
             .iter()
             .map(|w| {
-                let (standing, why, waiting) = match self.state.standing(w) {
+                let (standing, why, waiting) = match self.state.standing_at(w, self.now) {
                     Standing::Blocked(why) => ("blocked", Some(why), Vec::new()),
                     Standing::Waiting(asks) => ("waiting", None, asks),
                     Standing::Moving => ("moving", None, Vec::new()),
                     Standing::NotStarted => ("not-started", None, Vec::new()),
+                    Standing::Quiet => ("quiet", None, Vec::new()),
                     Standing::Done => ("done", None, Vec::new()),
                 };
                 json!({
@@ -321,6 +361,53 @@ fn lines(n: usize) -> String {
     if n == 1 { "1 line".to_string() } else { format!("{n} lines") }
 }
 
+/// How much of a text is shown where many are shown together.
+const SHOWN: usize = 280;
+/// And where each has only a line.
+const GLANCE: usize = 100;
+
+/// The start of a text, cut between words, when it is longer than fits.
+fn start(text: &str, shown: usize) -> std::borrow::Cow<'_, str> {
+    let Some((end, _)) = text.char_indices().nth(shown) else { return text.into() };
+    let cut = text[..end].rfind(' ').unwrap_or(end);
+    format!("{} …", &text[..cut]).into()
+}
+
+/// One card whole: all it says and how it got there, the latest first.
+pub fn whole(state: &State, work: &Work, now: Time) -> String {
+    let standing = match state.standing_at(work, now) {
+        Standing::Blocked(why) => format!("blocked by {why}"),
+        Standing::Waiting(asks) => format!("waiting on ask:{}", asks.join(", ask:")),
+        other => other.word().to_string(),
+    };
+    let mut out = format!("{}/{} · {standing}\n", work.marks.project, work.slug);
+    if work.title != work.slug {
+        out.push_str(&format!("  {}\n", work.title));
+    }
+    if !work.line.is_empty() {
+        out.push_str(&format!("  now: {}\n", work.line));
+    }
+    out.extend(work.goal.iter().map(|g| format!("  goal: {g}\n")));
+    out.extend(work.next.iter().map(|n| format!("  next: {n}\n")));
+    out.extend(work.done.iter().map(|d| format!("  done: {d}\n")));
+    out.push_str(&format!("  {} · {}\n", who(&work.marks), work.marks.sure.line()));
+    if !work.history.is_empty() {
+        out.push_str("\nHOW IT GOT HERE\n");
+        for change in work.history.iter().rev().take(20) {
+            out.push_str(&format!(
+                "  {}  {} · {}\n",
+                change.at.ago(now),
+                change.by.line(),
+                start(&change.what, SHOWN)
+            ));
+        }
+        if work.history.len() > 20 {
+            out.push_str(&format!("  and {} before\n", work.history.len() - 20));
+        }
+    }
+    out
+}
+
 /// One line that says where a piece of work stands after an update.
 pub fn work_line(state: &State, work: &Work) -> String {
     let standing = match state.standing(work) {
@@ -328,7 +415,7 @@ pub fn work_line(state: &State, work: &Work) -> String {
         Standing::Waiting(asks) => format!("waiting on ask:{}", asks.join(", ask:")),
         other => other.word().to_string(),
     };
-    let line = if work.line.is_empty() { String::new() } else { format!(" · {}", work.line) };
+    let line = if work.line.is_empty() { String::new() } else { format!(" · {}", start(&work.line, SHOWN)) };
     format!("{}/{} · {standing}{line}", work.marks.project, work.slug)
 }
 

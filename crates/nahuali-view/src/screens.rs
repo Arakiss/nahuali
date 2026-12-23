@@ -146,7 +146,7 @@ fn status_lead(status: &WorkStatus) -> Span {
         WorkStatus::Moving => Span::new("●", Tone::Ok),
         WorkStatus::Blocked(_) => Span::new("●", Tone::Danger),
         WorkStatus::Waiting => Span::new("●", Tone::Warn),
-        WorkStatus::NotStarted => Span::muted("○"),
+        WorkStatus::NotStarted | WorkStatus::Quiet => Span::muted("○"),
         WorkStatus::Done => Span::new("✓", Tone::Ok),
     }
 }
@@ -155,6 +155,7 @@ fn work_item(w: &Work, now: Stamp) -> Item {
     let sub = match &w.status {
         WorkStatus::Blocked(by) => vec![Span::new(format!("blocked by {by}"), Tone::Danger)],
         WorkStatus::Waiting => vec![Span::new("waiting on you", Tone::Warn)],
+        WorkStatus::Quiet => vec![Span::muted("quiet")],
         _ => Vec::new(),
     };
     Item::new(vec![

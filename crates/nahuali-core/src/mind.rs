@@ -155,8 +155,13 @@ impl From<io::Error> for Error {
     }
 }
 
-const LINE: usize = 280;
-const TEXT: usize = 600;
+/// What a name or a title may hold.
+const TITLE: usize = 280;
+/// What a line may hold. It is kept whole, and shown whole to whoever asks
+/// for that card. Where many are shown together, the start is shown. Of the
+/// lines given in 27 days of work, 1 in 150 was longer than this.
+const LINE: usize = 1000;
+const TEXT: usize = 2000;
 
 /// One line, with runs of white space made one space.
 fn clean(text: &str) -> String {
@@ -293,7 +298,7 @@ impl<J: Journal> Mind<J> {
         };
         let set = WorkSet {
             work: set.work.clone(),
-            title: maybe("a title", &set.title, LINE)?,
+            title: maybe("a title", &set.title, TITLE)?,
             goal: maybe("a goal", &set.goal, TEXT)?,
             status,
             line: maybe("the card's line", &set.line, LINE)?,
@@ -385,7 +390,7 @@ impl<J: Journal> Mind<J> {
         let rule = said("a lesson", &new.rule, TEXT)?;
         let moment = said("the moment it applies", &new.moment, LINE)?;
         let when: Vec<String> =
-            new.when.iter().map(|w| said("a mark of the moment", w, LINE)).collect::<Result<_, _>>()?;
+            new.when.iter().map(|w| said("a mark of the moment", w, TITLE)).collect::<Result<_, _>>()?;
         for entry in &when {
             if words::terms(entry).is_empty() {
                 return Err(Error::MarksNothing(entry.clone()));

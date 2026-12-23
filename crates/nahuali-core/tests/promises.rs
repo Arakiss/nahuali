@@ -253,7 +253,7 @@ fn words_are_required_where_words_are_the_point() {
     assert!(matches!(m.ask(agent(0, "atlas"), question("   ", None)).unwrap_err(), Error::Empty(_)));
     assert!(matches!(m.update(agent(0, "atlas"), card("Importer", "x")).unwrap_err(), Error::BadName { .. }));
     assert!(matches!(m.update(agent(0, "Atlas"), card("importer", "x")).unwrap_err(), Error::BadName { .. }));
-    let long = "x".repeat(281);
+    let long = "x".repeat(1001);
     assert!(matches!(
         m.update(agent(0, "atlas"), card("importer", &long)).unwrap_err(),
         Error::TooLong { .. }

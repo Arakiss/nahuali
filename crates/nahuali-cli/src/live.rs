@@ -128,11 +128,12 @@ impl<J: Journal> ViewSource for Live<J> {
             .map(|w| view::Work {
                 id: format!("work:{}/{}", w.marks.project, w.slug),
                 title: w.title.clone(),
-                status: match state.standing(w) {
+                status: match state.standing_at(w, Time::from_millis(env::now_ms())) {
                     Standing::Moving => view::WorkStatus::Moving,
                     Standing::Blocked(why) => view::WorkStatus::Blocked(why),
                     Standing::Waiting(_) => view::WorkStatus::Waiting,
                     Standing::NotStarted => view::WorkStatus::NotStarted,
+                    Standing::Quiet => view::WorkStatus::Quiet,
                     Standing::Done => view::WorkStatus::Done,
                 },
                 line: w.line.clone(),

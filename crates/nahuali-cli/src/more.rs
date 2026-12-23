@@ -7,16 +7,19 @@ use nahuali_core::{Doing, Lesson, Mind, NewLesson, NewNote, Scope, Thing, Time};
 use serde_json::json;
 
 use crate::remote::Remote;
-use crate::{Failure, env, open, parse, sign, sign_anywhere, text, usage, words};
+use crate::{Failure, env, open, parse, placed, settle, sign, sign_anywhere, text, usage, words};
 
 /// `nahuali learn "RULE" --moment "WHEN" [--when "WORDS"]… [--everywhere] [--stop]`
 pub fn learn(argv: &[String]) -> Result<String, Failure> {
-    let args = parse(argv, &["moment", "when"], &["everywhere", "stop"])?;
+    let mut args = parse(argv, &["moment", "when"], &["everywhere", "stop"])?;
     let [rule] = words(
         &args,
         "learn takes one rule, in quotes: nahuali learn \"Agent worktrees start from the default branch\" --moment \"before spawning an agent in a worktree\"",
     )?;
-    let moment = args.value("moment").ok_or_else(|| {
+    // The words of a command say when as well as a sentence does.
+    let marks = args.values("when");
+    let from_marks = (!marks.is_empty()).then(|| format!("before `{}`", marks.join("` or `")));
+    let moment = args.value("moment").map(str::to_string).or(from_marks).ok_or_else(|| {
         usage(
             "a lesson needs the moment it applies: --moment \"before …\"\n  \
                  --moment says when, in words (\"before pushing to main\"); \
@@ -25,12 +28,13 @@ pub fn learn(argv: &[String]) -> Result<String, Failure> {
     })?;
     let new = NewLesson {
         rule,
-        moment: moment.to_string(),
+        moment,
         when: args.values("when"),
         everywhere: args.has("everywhere"),
         stop: args.has("stop"),
     };
     let mut mind = open(&args)?;
+    let whereabouts = if new.everywhere { String::new() } else { settle(&mut args, &mind, None)? };
     let lesson = mind.learn(sign(&args)?, new)?;
     let reach = if lesson.everywhere { "every project".to_string() } else { lesson.marks.project.clone() };
     let marks = if lesson.when.is_empty() {
@@ -47,7 +51,7 @@ pub fn learn(argv: &[String]) -> Result<String, Failure> {
         None => String::new(),
     };
     Ok(format!(
-        "lesson:{} · in force in {reach} · {does} when what is about to be done has {marks}\n{often}",
+        "lesson:{} · in force in {reach} · {does} when what is about to be done has {marks}\n{often}{whereabouts}",
         lesson.id
     ))
 }
@@ -175,16 +179,17 @@ pub fn retire(argv: &[String]) -> Result<String, Failure> {
 
 /// `nahuali note "TEXT" [--tag T]… [--about WORK]`
 pub fn note(argv: &[String]) -> Result<String, Failure> {
-    let args = parse(argv, &["tag", "about"], &[])?;
+    let mut args = parse(argv, &["tag", "about"], &[])?;
     let [said] = words(
         &args,
         "note takes one thing worth knowing, in quotes: nahuali note \"The audit is on the 20th\"",
     )?;
-    let new =
-        NewNote { text: said, tags: args.values("tag"), about: args.value("about").map(str::to_string) };
+    let about = args.value("about").map(str::to_string).map(|w| placed(&mut args, &w)).transpose()?;
     let mut mind = open(&args)?;
+    let whereabouts = settle(&mut args, &mind, about.as_deref())?;
+    let new = NewNote { text: said, tags: args.values("tag"), about };
     let note = mind.note(sign(&args)?, new)?;
-    Ok(format!("note:{} · kept in {}\n", note.id, note.marks.project))
+    Ok(format!("note:{} · kept in {}\n{whereabouts}", note.id, note.marks.project))
 }
 
 /// `nahuali forget NOTE "WHY"`
@@ -196,6 +201,9 @@ pub fn forget(argv: &[String]) -> Result<String, Failure> {
     let note = mind.forget(sign_anywhere(&args)?, &note, &why)?;
     Ok(format!("note:{} · forgotten · {}\n", note.id, note.text))
 }
+
+/// How many things a search counts before it stops counting.
+const MOST: u64 = 200;
 
 /// `nahuali recall "WHAT ABOUT"`: what is known about something. The
 /// database finds what holds every word; an empty answer is a correct one.
@@ -211,13 +219,21 @@ pub fn recall(argv: &[String]) -> Result<String, Failure> {
     let project = env::project(args.value("project")).map_err(Failure::Usage)?;
     let scope = if args.has("all") { Scope::AllFrom(&project) } else { Scope::Project(&project) };
     let asked: Vec<String> = nahuali_core::words::plain(&about);
-    let keys = if asked.is_empty() {
+    // One more than is shown, up to MOST, to say how many there are.
+    let mut keys = if asked.is_empty() {
         Vec::new()
     } else {
         mind.journal()
-            .search(&asked.join(" "), if args.has("all") { "all" } else { "project" }, &project, limit)
+            .search(
+                &asked.join(" "),
+                if args.has("all") { "all" } else { "project" },
+                &project,
+                limit.max(MOST),
+            )
             .map_err(|e| Failure::Refused(e.to_string()))?
     };
+    let all = keys.len();
+    keys.truncate(limit as usize);
     // What the database answered, before anything here looks at it: for
     // whoever wants to see that its own reach is right.
     if args.has("keys") {
@@ -266,7 +282,7 @@ pub fn recall(argv: &[String]) -> Result<String, Failure> {
         };
         let found: Vec<_> = found.iter().map(|t| thing(t, None)).collect();
         let near: Vec<_> = near.iter().map(|(t, alike)| thing(t, Some(*alike))).collect();
-        return Ok(format!("{}\n", json!({ "about": about, "found": found, "near": near })));
+        return Ok(format!("{}\n", json!({ "about": about, "found": found, "of": all, "near": near })));
     }
     if found.is_empty() && near.is_empty() {
         return Ok(format!("{whose} · nothing known about \"{about}\"\n"));
@@ -277,11 +293,17 @@ pub fn recall(argv: &[String]) -> Result<String, Failure> {
             "{whose} · nothing holds the words \"{about}\"; {} close in meaning\n",
             count(n, "thing is", "things are")
         ),
-        (f, 0) => format!("{whose} · {} known about \"{about}\"\n", count(f, "thing", "things")),
-        (f, n) => format!(
-            "{whose} · {} known about \"{about}\", and {n} more close in meaning\n",
-            count(f, "thing", "things")
-        ),
+        (f, n) => {
+            let known = match (all > f, all as u64 >= MOST) {
+                (false, _) => count(f, "thing", "things"),
+                (true, false) => format!("{f} of {all} things"),
+                (true, true) => format!("{f} of {MOST} or more things"),
+            };
+            let near = if n == 0 { String::new() } else { format!(", and {n} more close in meaning") };
+            let rest =
+                if all > f { format!(" · `--limit {}` shows more", all.min(50)) } else { String::new() };
+            format!("{whose} · {known} known about \"{about}\"{near}{rest}\n")
+        }
     };
     for thing in &found {
         out.push_str(&text::thing_block(thing, args.has("all"), None, now));
@@ -297,4 +319,50 @@ pub fn recall(argv: &[String]) -> Result<String, Failure> {
 
 fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// `nahuali show NAME`: one thing whole. A name is what the board calls it:
+/// `importer`, `atlas/importer`, `ask:k3f9q2`, `lesson:…`, `note:…`.
+pub fn show(argv: &[String]) -> Result<String, Failure> {
+    let mut args = parse(argv, &[], &["json"])?;
+    let [name] = words(&args, "show takes one name, as the board says it: nahuali show importer")?;
+    let now = Time::from_millis(env::now_ms());
+    let kinds = ["ask:", "decision:", "lesson:", "note:"];
+    let mind = open(&args)?;
+    let project = env::project(args.value("project")).map_err(Failure::Usage)?;
+    // `atlas/ask:k3f9q2` is how the board of every project says it.
+    let bare = name.split_once('/').map_or(name.as_str(), |(_, rest)| rest);
+    if let Some(id) = kinds.iter().find_map(|kind| bare.strip_prefix(kind)) {
+        let mut things: Vec<Thing> = mind
+            .state()
+            .things()
+            .into_iter()
+            .filter(|t| kinds.iter().any(|k| t.key.strip_prefix(k).is_some_and(|i| i.starts_with(id))))
+            .filter(|t| Scope::AllFrom(&project).reaches(&t.marks, t.everywhere))
+            .collect();
+        return match (things.pop(), things.is_empty()) {
+            (Some(thing), true) => Ok(text::thing_block(&thing, true, None, now)),
+            (Some(_), false) => Err(Failure::Refused(format!("more than one thing starts as `{bare}`"))),
+            _ => Err(Failure::Refused(format!("nothing in force is called `{bare}`"))),
+        };
+    }
+    let slug = placed(&mut args, &name)?;
+    settle(&mut args, &mind, Some(&slug))?;
+    let from = project;
+    let project = env::project(args.value("project")).map_err(Failure::Usage)?;
+    let state = mind.state();
+    let work = state
+        .work(&project, &slug)
+        .filter(|w| Scope::AllFrom(&from).reaches(&w.marks, false))
+        .ok_or_else(|| {
+            let others = state.projects_with(&slug);
+            Failure::Refused(match others.is_empty() {
+                true => format!("there is no work called `{slug}` in {project}"),
+                false => format!(
+                    "there is no work called `{slug}` in {project}\n  it is in: {}",
+                    others.iter().map(|p| format!("{p}/{slug}")).collect::<Vec<_>>().join(", ")
+                ),
+            })
+        })?;
+    Ok(text::whole(state, work, now))
 }

@@ -42,6 +42,7 @@ nahuali: a working memory for a person and their agents
   nahuali check \"DOING\"       say what you are about to do; get the lessons that apply
   nahuali note \"TEXT\" …       keep something worth knowing
   nahuali recall \"ABOUT\"      what is known about something; may be nothing
+  nahuali show NAME           one card, ask, lesson or note whole, as the board names it, and how it got there
   nahuali where               where the memory lives, which project this is, who you are
   nahuali doctor              whether every part is right, and what to do about the ones that are not
   nahuali compact             write the memory again without what it no longer needs, and without the
@@ -53,7 +54,8 @@ status
   --json                      one JSON object
 
 update WORK
-  --line \"TEXT\"               the card in one line: what is true now
+  --line \"TEXT\"               the card in one line: what is true now, best under 280 characters
+                              (every text here takes 1000; a longer one is shown by its start)
   --status moving|not-started|done
   --blocked \"BY WHAT\"         stopped, and by what
   --done \"TEXT\"               something finished (repeatable; adds to the card)
@@ -72,6 +74,7 @@ answer ASK \"TEXT\"
 
 learn \"RULE\"
   --moment \"WHEN\"             when it applies, in words: \"before spawning an agent in a worktree\"
+                              (or only --when, and the moment is that command)
   --when \"WORDS\"              two or three words a command has at that moment, as it writes them and in
                               their order: \"worktree add\", \"i18n/es.json\" (repeatable)
   --everywhere                it applies to every project
@@ -257,6 +260,7 @@ fn verb(name: &str) -> Option<Verb> {
         "ask" => ask,
         "answer" => answer,
         "where" => place,
+        "show" => more::show,
         "board" => board,
         "export" => export,
         "learn" => more::learn,
@@ -298,21 +302,26 @@ fn status(argv: &[String]) -> Result<String, Failure> {
 }
 
 fn update(argv: &[String]) -> Result<String, Failure> {
-    let args = parse(argv, &["line", "status", "blocked", "done", "next", "title", "goal", "verified"], &[])?;
+    let mut args =
+        parse(argv, &["line", "status", "blocked", "done", "next", "title", "goal", "verified"], &[])?;
     let [work] =
         words(&args, "update takes the name of one piece of work: nahuali update importer --line \"…\"")?;
+    let work = placed(&mut args, &work)?;
     let status = match (args.value("blocked"), args.value("status")) {
-        (Some(_), Some(_)) => return Err(usage("say --blocked or --status, not both")),
-        (Some(why), None) => Some(Status::Blocked(why.to_string())),
-        (None, Some("moving")) => Some(Status::Moving),
-        (None, Some("not-started")) => Some(Status::NotStarted),
-        (None, Some("done")) => Some(Status::Done),
+        (Some(_), Some("done")) => return Err(usage("it is --blocked or it is done, not both")),
+        // What blocks it says more than any other word for where it stands.
+        (Some(why), _) => Some(Status::Blocked(why.to_string())),
+        (None, Some("moving" | "in-progress" | "active")) => Some(Status::Moving),
+        (None, Some("not-started" | "todo")) => Some(Status::NotStarted),
+        (None, Some("done" | "completed" | "complete" | "finished")) => Some(Status::Done),
         (None, Some("blocked")) => return Err(usage("say what blocks it: --blocked \"by what\"")),
         (None, Some(other)) => {
             return Err(usage(format!("`{other}` is not a status: moving, not-started or done")));
         }
         (None, None) => None,
     };
+    let mut mind = open(&args)?;
+    let whereabouts = settle(&mut args, &mind, Some(&work))?;
     let next = args.values("next");
     let set = WorkSet {
         work,
@@ -323,27 +332,60 @@ fn update(argv: &[String]) -> Result<String, Failure> {
         done: args.values("done"),
         next: (!next.is_empty()).then_some(next),
     };
-    let mut mind = open(&args)?;
     let work = mind.update(sign(&args)?, set).map_err(|e| match e {
         nahuali_core::Error::TooLong { what: "the card's line", .. } => Failure::Refused(format!(
             "{e}\n  the line is what is true now; what was done goes in --done, what comes next in --next"
         )),
         e => e.into(),
     })?;
-    Ok(format!("{}\n", text::work_line(mind.state(), &work)))
+    Ok(format!("{}\n{whereabouts}", text::work_line(mind.state(), &work)))
+}
+
+/// The name of a piece of work, given alone or as the board shows it when it
+/// shows every project: `atlas/importer` is `importer` with `--project atlas`.
+fn placed(args: &mut Args, work: &str) -> Result<String, Failure> {
+    let work = work.strip_prefix("work:").unwrap_or(work);
+    let Some((project, name)) = work.split_once('/') else { return Ok(work.to_string()) };
+    let given = args.value("project").map(nahuali_core::id::slugify);
+    if given.is_some_and(|given| given != project) {
+        return Err(usage(format!("`{work}` is in {project}, and --project says another")));
+    }
+    args.assume("project", project);
+    Ok(name.to_string())
+}
+
+/// Outside a repository the project is only the name of the directory, and
+/// what is said there would start one that nobody meant. When one project
+/// alone holds the work that is spoken of, it is that one. Either way the
+/// answer says it; nothing is said when there is nothing to doubt.
+fn settle(args: &mut Args, mind: &Mind<Remote>, work: Option<&str>) -> Result<String, Failure> {
+    let project = env::project(args.value("project")).map_err(Failure::Usage)?;
+    if env::sure_of_project(args.value("project")) || mind.state().has_project(&project) {
+        return Ok(String::new());
+    }
+    if let [only] = work.map(|w| mind.state().projects_with(w)).unwrap_or_default()[..] {
+        args.assume("project", only);
+        return Ok(format!("  in {only}, the project that holds it: this directory is in no repository\n"));
+    }
+    Ok(format!(
+        "  this starts the project `{project}`, named after this directory, which is in no repository; \
+         if it is about another: --project NAME\n"
+    ))
 }
 
 fn ask(argv: &[String]) -> Result<String, Failure> {
-    let args = parse(argv, &["blocks", "recommends", "work", "to"], &[])?;
+    let mut args = parse(argv, &["blocks", "recommends", "work", "to"], &[])?;
     let [question] = words(&args, "ask takes one question, in quotes: nahuali ask \"Ship behind a flag?\"")?;
+    let work = args.value("work").map(str::to_string).map(|w| placed(&mut args, &w)).transpose()?;
+    let mut mind = open(&args)?;
+    let whereabouts = settle(&mut args, &mind, work.as_deref())?;
     let new = NewAsk {
         question,
         blocks: args.value("blocks").map(str::to_string),
         recommends: args.value("recommends").map(str::to_string),
-        work: args.value("work").map(str::to_string),
+        work,
         to: args.value("to").map(str::to_string),
     };
-    let mut mind = open(&args)?;
     let sig = sign(&args)?;
     let project = sig.project.clone();
     let ask = match mind.ask(sig, new) {
@@ -351,7 +393,7 @@ fn ask(argv: &[String]) -> Result<String, Failure> {
         asked => asked?,
     };
     Ok(format!(
-        "ask:{} · open in {} · it stays on the person's board; `nahuali status` shows the answer when there is one\n",
+        "ask:{} · open in {} · it stays on the person's board; `nahuali status` shows the answer when there is one\n{whereabouts}",
         ask.id, ask.marks.project
     ))
 }

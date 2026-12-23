@@ -77,7 +77,7 @@ fn now(verb: &str) -> Option<&'static str> {
         "procedure" | "preference" => {
             "a rule and the moment it applies is `nahuali learn \"RULE\" --moment \"WHEN\"`"
         }
-        "timeline" | "inspect" | "show" => {
+        "timeline" | "inspect" => {
             "what is known about something is `nahuali recall \"ABOUT\"`; every event is `nahuali export`"
         }
         "backup" => "every event, to keep without nahuali, is `nahuali export`",
@@ -164,7 +164,6 @@ mod tests {
             "preference",
             "timeline",
             "inspect",
-            "show",
             "backup",
             "reconcile-intentions",
             "complete",

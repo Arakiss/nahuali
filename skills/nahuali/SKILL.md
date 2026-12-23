@@ -21,7 +21,10 @@ nahuali status
 For this project: the questions waiting on the person, each piece of work
 with its one-line card, and what was decided in the last seven days. Read
 the decisions: an answer to a question you or another agent asked is there
-and nowhere else. "Nothing held yet" is a correct answer. A card marked
+and nowhere else. "Nothing held yet" is a correct answer. Long texts are
+shown by their start: `nahuali show NAME` gives one card, ask, lesson or
+note whole. Work under QUIET has had no word in 14 days: do not take what
+it says as true. If you know it is over, close it with `--status done`. A card marked
 `this session` is yours; one with a tag after the agent's name, as in
 `claude-code 0a41b6`, is another session's, and another agent may be on it.
 
@@ -39,12 +42,14 @@ nahuali update importer --line "tests green, review left" \
 
 - The name (`importer`) is yours to choose: lower-case, digits, dashes.
   The first update starts the work; later ones overwrite its card.
-- `--line` is what is true now, in one line. Not what you did.
+- `--line` is what is true now, in one line: best under 280 characters,
+  1000 at most. Not what you did.
 - `--verified "by what"` only when you checked it yourself, just now, and
   can say how. Without it the update is recorded as claimed. Never write
   `--verified` for something another agent told you; use `--from NAME`.
 - `--blocked "by what"` when it cannot go on; `--status done` when it is
   finished.
+- Outside a repository, say `--project NAME`: the directory is not one.
 
 Update when something changed. Not at every stop, and not to narrate.
 

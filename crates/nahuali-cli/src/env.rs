@@ -150,6 +150,14 @@ pub fn project(flag: Option<&str>) -> Result<String, String> {
     Ok(slug)
 }
 
+/// Whether the project was named, or is the one of a repository: anything
+/// but the name of whatever directory this happens to be.
+pub fn sure_of_project(flag: Option<&str>) -> bool {
+    flag.is_some()
+        || var("NAHUALI_PROJECT").is_some()
+        || git(&["rev-parse", "--path-format=absolute", "--git-common-dir"]).is_some()
+}
+
 /// `/x/atlas/.git` is `atlas`; a bare `/x/atlas.git` is `atlas` too.
 fn repository_name(common_dir: &Path) -> Option<String> {
     let last = common_dir.file_name()?.to_string_lossy().to_string();
