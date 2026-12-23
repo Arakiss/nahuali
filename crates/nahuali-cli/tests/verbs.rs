@@ -2042,3 +2042,88 @@ fn a_lesson_no_command_shows_is_listed_by_its_moment_when_a_session_starts() {
     assert!(begins.len() < 3000 && begins.contains(" more · `nahuali lessons`"), "{} {begins}", begins.len());
     assert!(begins.contains("number 59") && !begins.contains("number 3 "), "the newest: {begins}");
 }
+
+#[test]
+fn antigravity_is_told_of_a_failure_at_its_next_call_to_the_model() {
+    use std::io::Write;
+    let desk = Desk::new("agy-fails");
+    desk.run(&["update", "importer", "--line", "reads the formats"]).ok();
+    let hook = |kind: &str, session: &str, more: serde_json::Value| {
+        let mut input = serde_json::json!({
+            "conversationId": session, "cwd": desk.root.join("work"),
+            "transcriptPath": desk.root.join("records").join(session),
+        });
+        input.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        desk.feed(&["hook", kind, "antigravity"], &input.to_string()).ok()
+    };
+    let fails = |session: &str| {
+        std::fs::create_dir_all(desk.root.join("records")).unwrap();
+        let line = serde_json::json!({ "source": "MODEL", "type": "GENERIC", "status": "DONE", "exit_code": 128,
+            "content": format!("Command exited with code 128.\n\nCommand output:\nfatal: '/w/{session}' already exists") });
+        let record = desk.root.join("records").join(session);
+        let mut file = std::fs::OpenOptions::new().create(true).append(true).open(record).unwrap();
+        writeln!(file, "{line}").unwrap();
+    };
+    let next = || serde_json::json!({ "invocationNum": 3 });
+    for session in ["c1", "c2", "c3"] {
+        fails(session);
+        assert_eq!(hook("prompt", session, next()), "", "not yet something that repeats");
+    }
+    let begins = hook("session-start", "c4", serde_json::json!({}));
+    assert!(
+        begins.contains("injectSteps") && begins.contains("3 agents  fatal: … already exists"),
+        "{begins}"
+    );
+    fails("c4");
+    let said = hook("prompt", "c4", next());
+    assert!(said.contains("injectSteps") && said.contains("stopped 3 other agents"), "{said}");
+    assert_eq!(hook("prompt", "c4", next()), "", "once");
+
+    desk.run(&["learn", "Name the worktree after the branch", "--fails", "already exists fatal"]).ok();
+    fails("c5");
+    let command =
+        serde_json::json!({ "toolCall": { "name": "run_command", "args": { "CommandLine": "ls" } } });
+    assert_eq!(hook("pre-tool", "c5", command), "", "any answer would refuse the command");
+    assert!(hook("prompt", "c5", next()).contains("Name the worktree after the branch"));
+    fails("c5");
+    assert_eq!(hook("prompt", "c5", next()), "", "once");
+    let failing = desk.run(&["failing"]).ok();
+    assert!(failing.contains("5 agents of antigravity"), "{failing}");
+    assert!(failing.contains("told to 1 when they started; 1 ran into it"), "{failing}");
+}
+
+/// The name of the lesson a command has just recorded.
+fn learned(desk: &Desk, args: &[&str]) -> (String, String) {
+    let said = desk.run(args).ok();
+    let name = said.strip_prefix("lesson:").and_then(|s| s.split(' ').next()).expect("a lesson").to_string();
+    (name, said)
+}
+
+#[test]
+fn a_correction_reaches_wherever_what_it_corrects_did() {
+    let desk = Desk::new("replaces");
+    let (old, _) = learned(&desk, &["learn", "Draw with model 1", "--when", "draw --size", "--everywhere"]);
+    let (own, _) = learned(&desk, &["learn", "Draw small", "--moment", "before drawing", "--stop"]);
+    let (new, said) = learned(
+        &desk,
+        &["learn", "Draw with model 2", "--replaces", &old, "--replaces", &format!("lesson:{own}")],
+    );
+    assert!(said.contains("in force in every project") && said.contains("stops the act once"), "{said}");
+    assert!(said.contains(&format!("in the place of lesson:{old} and lesson:{own}")), "{said}");
+
+    // Another project hears the new one alone, by the words of the old.
+    let there = desk.run(&["check", "draw --size 4", "--project", "borealis"]).ok();
+    assert!(there.contains("Draw with model 2") && !there.contains("model 1"), "{there}");
+    let shown = desk.run(&["show", &format!("lesson:{old}")]).ok();
+    assert!(shown.contains(&format!("replaced by lesson:{new}")), "nothing is lost: {shown}");
+
+    let again = desk.run(&["learn", "Draw with model 3", "--replaces", &old]);
+    assert!(again.code != 0 && again.err.contains("no longer kept"), "{}", again.err);
+    let (a, _) = learned(&desk, &["learn", "One", "--when", "one two"]);
+    let (b, _) = learned(&desk, &["learn", "Two", "--when", "three four", "--project", "borealis"]);
+    let both = desk.run(&["learn", "Both", "--replaces", &a, "--replaces", &b]);
+    assert!(both.code != 0 && both.err.contains("atlas and borealis"), "{}", both.err);
+    assert!(desk.run(&["lessons"]).ok().contains("One"), "a refusal changes nothing");
+    let (_, said) = learned(&desk, &["learn", "Two again", "--replaces", &b]);
+    assert!(said.contains("in force in borealis"), "it stays where the old one was: {said}");
+}

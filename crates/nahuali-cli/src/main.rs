@@ -80,11 +80,13 @@ learn \"RULE\"
                               their order: \"worktree add\", \"i18n/es.json\" (repeatable)
   --fails \"WORDS\"             or what its error says, when the mistake shows only in how it fails:
                               \"already exists worktree\" (repeatable)
+  --replaces LESSON           it corrects that one, or gathers several (repeatable): they are no longer
+                              told, and moment, words and reach are theirs unless you say others
   --everywhere                it applies to every project
   --stop                      serious enough to stop the command once, not only to be told
   nahuali lessons             every lesson in force here (--told: the one told most often first)
   nahuali failing             what keeps going wrong here these days, heard from the records
-                              of Claude Code and Codex (--json). Kept on this machine only; NAHUALI_FAILURES=off stops it
+                              of Claude Code, Codex and Antigravity (--json). Kept on this machine only; NAHUALI_FAILURES=off stops it
   nahuali retire LESSON \"WHY\" it stopped being true
 
 note \"TEXT\"

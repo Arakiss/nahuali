@@ -7,9 +7,9 @@ use serde_json::json;
 use crate::remote::Remote;
 use crate::{Failure, env, open, parse, placed, settle, sign, sign_anywhere, text, usage, words};
 
-/// `nahuali learn "RULE" --moment "WHEN" [--when "WORDS"]… [--everywhere] [--stop]`
+/// `nahuali learn "RULE" --moment "WHEN" [--when "WORDS"]… [--replaces LESSON]… [--everywhere] [--stop]`
 pub fn learn(argv: &[String]) -> Result<String, Failure> {
-    let mut args = parse(argv, &["moment", "when", "fails"], &["everywhere", "stop"])?;
+    let mut args = parse(argv, &["moment", "when", "fails", "replaces"], &["everywhere", "stop"])?;
     let [rule] = words(
         &args,
         "learn takes one rule, in quotes: nahuali learn \"Agent worktrees start from the default branch\" --moment \"before spawning an agent in a worktree\"",
@@ -19,7 +19,11 @@ pub fn learn(argv: &[String]) -> Result<String, Failure> {
     let from_marks = (!marks.is_empty()).then(|| format!("before `{}`", marks.join("` or `")));
     let fails = args.values("fails");
     let from_fails = (!fails.is_empty()).then(|| format!("it fails with \"{}\"", fails.join("\" or \"")));
-    let moment = args.value("moment").map(str::to_string).or(from_marks).or(from_fails).ok_or_else(|| {
+    let replaces = args.values("replaces");
+    // One that takes the place of another has its moment from it.
+    let from_old = (!replaces.is_empty()).then(String::new);
+    let said = args.value("moment").map(str::to_string);
+    let moment = said.or(from_marks).or(from_fails).or(from_old).ok_or_else(|| {
         usage(
             "a lesson needs the moment it applies: --moment \"before …\"\n  \
                  --moment says when, in words (\"before pushing to main\"); \
@@ -33,9 +37,12 @@ pub fn learn(argv: &[String]) -> Result<String, Failure> {
         fails,
         everywhere: args.has("everywhere"),
         stop: args.has("stop"),
+        replaces,
     };
     let mut mind = open(&args)?;
-    let whereabouts = if new.everywhere { String::new() } else { settle(&mut args, &mind, None)? };
+    let placed = new.everywhere || !new.replaces.is_empty();
+    let whereabouts = if placed { String::new() } else { settle(&mut args, &mind, None)? };
+    let instead = new.replaces.clone();
     let lesson = mind.learn(sign(&args)?, new)?;
     let reach = if lesson.everywhere { "every project".to_string() } else { lesson.marks.project.clone() };
     let marks = if lesson.when.is_empty() && !lesson.fails.is_empty() {
@@ -68,7 +75,17 @@ pub fn learn(argv: &[String]) -> Result<String, Failure> {
         ),
         None => String::new(),
     };
-    Ok(format!("lesson:{} · in force in {reach} · {does} {moments}\n{often}{unseen}{whereabouts}", lesson.id))
+    let instead = if instead.is_empty() {
+        String::new()
+    } else {
+        let old: Vec<_> =
+            instead.iter().map(|l| format!("lesson:{}", l.strip_prefix("lesson:").unwrap_or(l))).collect();
+        format!("  in the place of {}, which is no longer told\n", old.join(" and "))
+    };
+    Ok(format!(
+        "lesson:{} · in force in {reach} · {does} {moments}\n{instead}{often}{unseen}{whereabouts}",
+        lesson.id
+    ))
 }
 
 /// A lesson that applies to an act: by the words that mark its moment, or
@@ -322,7 +339,8 @@ pub fn show(argv: &[String]) -> Result<String, Failure> {
         return match (things.pop(), things.is_empty()) {
             (Some(thing), true) => Ok(text::thing_block(&thing, true, None, now)),
             (Some(_), false) => Err(Failure::Refused(format!("more than one thing starts as `{bare}`"))),
-            _ => Err(Failure::Refused(format!("nothing in force is called `{bare}`"))),
+            _ => gone(mind.state(), bare, &project, now)
+                .ok_or_else(|| Failure::Refused(format!("nothing is called `{bare}`"))),
         };
     }
     let slug = placed(&mut args, &name)?;
@@ -344,6 +362,21 @@ pub fn show(argv: &[String]) -> Result<String, Failure> {
             })
         })?;
     Ok(text::whole(state, work, now))
+}
+
+/// A lesson that is no longer told, or a note no longer kept, with why.
+fn gone(state: &nahuali_core::State, name: &str, project: &str, now: Time) -> Option<String> {
+    let scope = Scope::AllFrom(project);
+    if let Ok(lesson) = state.find_lesson(name)
+        && let Some((why, marks)) = &lesson.retired
+        && scope.reaches(&lesson.marks, lesson.everywhere)
+    {
+        let block = text::lesson_block(lesson, &[], None, now);
+        return Some(format!("{block}  no longer told: {why} · {}\n", text::said(marks, now)));
+    }
+    let note = state.find_note(name).ok()?;
+    let (why, marks) = note.forgotten.as_ref().filter(|_| scope.sees(&note.marks))?;
+    Some(format!("  note:{}  {}\n  no longer kept: {why} · {}\n", note.id, note.text, text::said(marks, now)))
 }
 
 /// `nahuali failing [--json]`: what keeps going wrong on this project.

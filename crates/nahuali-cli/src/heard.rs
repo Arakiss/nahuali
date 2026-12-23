@@ -40,6 +40,7 @@ pub const SAID: usize = 5;
 /// The tools whose record can be read.
 const CLAUDE: &str = "claude-code";
 const CODEX: &str = "codex";
+pub const ANTIGRAVITY: &str = "antigravity";
 /// How a lesson told before a command begins.
 pub const LEARNED: &str = "nahuali · learned before";
 
@@ -61,6 +62,11 @@ impl Agent {
     /// From what the tool says of itself: its session, its record, and the
     /// agent within it when it is not the main one.
     pub fn of(input: &Value, tool: Option<&str>) -> Option<Self> {
+        if tool == Some(ANTIGRAVITY) {
+            let name = input["conversationId"].as_str().filter(|s| is_name(s))?;
+            let record = PathBuf::from(input["transcriptPath"].as_str().filter(|p| !p.is_empty())?);
+            return Some(Self { tool: ANTIGRAVITY, name: name.to_string(), record });
+        }
         let session = input["session_id"].as_str().filter(|s| is_name(s))?;
         let main = Path::new(input["transcript_path"].as_str()?);
         if tool == Some(CODEX) {
@@ -157,7 +163,11 @@ fn heard(local: &Path, agent: &Agent, project: &str, now: Time) -> Option<Vec<Fa
     let mut mark = read_mark(&place);
     let (text, upto) = since(&agent.record, mark.upto)?;
     mark.upto = Some(upto);
-    let errors = if agent.tool == CODEX { failures_of_codex(&text) } else { failures(&text) };
+    let errors = match agent.tool {
+        CODEX => failures_of_codex(&text),
+        ANTIGRAVITY => failures_of_antigravity(&text),
+        _ => failures(&text),
+    };
     let signs: Vec<(String, String)> =
         errors.into_iter().filter_map(|e| Some((fails::sign(&e)?, e))).collect();
     let mut new = Vec::new();
@@ -265,6 +275,30 @@ fn failures_of_codex(text: &str) -> Vec<String> {
         };
         if !said.contains(LEARNED) {
             errors.push(said);
+        }
+    }
+    errors
+}
+
+/// The same, in the record of Antigravity: a step that ended in an error, or
+/// a command with its exit code. Under a few lines of its own is what it said.
+fn failures_of_antigravity(text: &str) -> Vec<String> {
+    let mut errors = Vec::new();
+    let may = |l: &&str| ["\"exit_code\":", "\"ERROR\"", "\"INVALID\""].iter().any(|w| l.contains(w));
+    for line in text.lines().filter(may) {
+        let Ok(line) = serde_json::from_str::<Value>(line) else { continue };
+        if line["source"] != "MODEL" || line["type"] == "PLANNER_RESPONSE" {
+            continue;
+        }
+        let broke = matches!(line["status"].as_str(), Some("ERROR" | "INVALID"));
+        if !broke && line["exit_code"].as_i64().is_none_or(|code| code == 0) {
+            continue;
+        }
+        let content = line["content"].as_str().unwrap_or_default();
+        let printed = content.split_once("Command output:").map(|(_, printed)| printed.trim());
+        let said = line["error"].as_str().or(printed).unwrap_or_default();
+        if !said.is_empty() && !said.contains(LEARNED) {
+            errors.push(said.to_string());
         }
     }
     errors
@@ -599,5 +633,46 @@ mod tests {
         assert_eq!(known(&place.0, "atlas", Some(CODEX), NOW).len(), 2);
         assert!(known(&place.0, "atlas", Some(CLAUDE), NOW).is_empty(), "another tool fails in other ways");
         assert_eq!(known(&place.0, "atlas", None, NOW).len(), 2, "a person sees all");
+    }
+
+    #[test]
+    fn antigravity_is_heard_in_its_own_shape() {
+        let input = json!({ "conversationId": "c-1", "transcriptPath": "/r/c-1/logs/transcript.jsonl" });
+        let agent = Agent::of(&input, Some(ANTIGRAVITY)).unwrap();
+        assert_eq!((agent.name(), agent.record.to_str().unwrap()), ("c-1", "/r/c-1/logs/transcript.jsonl"));
+        assert!(Agent::of(&json!({ "conversationId": "c-1" }), Some(ANTIGRAVITY)).is_none(), "no record");
+
+        let step = |more: Value| {
+            let mut step = json!({ "source": "MODEL", "type": "GENERIC", "status": "DONE" });
+            step.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            step
+        };
+        let ran = |said: &str| {
+            format!(
+                "Created At: 2026-12-20T01:02:01+01:00\nCommand exited with code 1.\n\nCommand output:\n{said}"
+            )
+        };
+        let lines = [
+            step(
+                json!({ "exit_code": 1, "content": ran("error: Cannot find package 'left' from '/w/a.ts'\r\n") }),
+            ),
+            step(json!({ "exit_code": 0, "content": ran("error: only words") })),
+            step(
+                json!({ "exit_code": 1, "content": "Command exited with code 1.\n\nNo output from the command." }),
+            ),
+            step(
+                json!({ "status": "ERROR", "error": "invalid line range: StartLine 9 is greater than EndLine 4",
+                "content": "Encountered error in step execution: invalid line range" }),
+            ),
+            step(json!({ "content": "a file that holds \"ERROR\" and \"exit_code\": 1" })),
+            step(
+                json!({ "type": "PLANNER_RESPONSE", "status": "ERROR", "error": "the model did not answer" }),
+            ),
+        ];
+        let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        let signs: Vec<_> = failures_of_antigravity(&text).iter().map(|e| fails::sign(e).unwrap()).collect();
+        assert_eq!(signs.len(), 2, "{signs:?}");
+        assert!(signs[0].starts_with("error: Cannot find package"), "{signs:?}");
+        assert!(signs[1].contains("is greater than EndLine"), "{signs:?}");
     }
 }

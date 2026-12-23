@@ -488,7 +488,7 @@ fn who(marks: &Marks) -> String {
 }
 
 /// Who said something and when, with what an agent's word is worth.
-fn said(marks: &Marks, now: Time) -> String {
+pub fn said(marks: &Marks, now: Time) -> String {
     let who = if marks.who.is_person() { who(marks) } else { format!("{}, an agent", who(marks)) };
     let this = if ours(marks) { " · this session" } else { "" };
     let private = if marks.private { " · private" } else { "" };
