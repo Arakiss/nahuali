@@ -521,7 +521,7 @@ fn a_lesson_that_stops_comes_first_and_a_retired_one_is_gone() {
     .unwrap();
     let seen = m.state().lesson(&stops.id).unwrap();
     assert_eq!((seen.shown, seen.stopped), (1, 1), "the stop is recorded");
-    assert!(seen.sessions.contains("session-1"));
+    assert!(seen.sessions.contains_key("session-1"));
 
     m.retire(ada(3), &stops.id[..4], "migrations are reversible now").unwrap();
     assert_eq!(m.state().check(Scope::Project("atlas"), &Doing::said("run migrate now")).len(), 1);

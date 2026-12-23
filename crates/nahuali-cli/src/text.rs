@@ -144,6 +144,21 @@ impl Report<'_> {
         Some(out)
     }
 
+    /// What this very session wrote on its cards, nothing left out: for when
+    /// its own conversation has been compacted.
+    pub fn own(&self) -> Option<String> {
+        let mut out = String::new();
+        let mine = |w: &&Work| ours(&w.marks) && w.status != Status::Done;
+        for work in self.works().into_iter().filter(mine) {
+            out.push_str(&format!("  {} · {}\n", work.slug, work.line));
+            out.extend(work.done.iter().map(|done| format!("    done: {done}\n")));
+            out.extend(work.next.iter().map(|next| format!("    next: {next}\n")));
+        }
+        (!out.is_empty()).then(|| {
+            format!("Your conversation was compacted. What you had written down yourself, whole:\n{out}")
+        })
+    }
+
     /// The board, with `works` and `decided` as what is shown of them and
     /// `hidden` as how many of each are left out but still counted.
     fn board(&self, works: &[&Work], decided: &[&Ask], hidden: (usize, usize)) -> String {
@@ -448,6 +463,22 @@ fn said(marks: &Marks, now: Time) -> String {
     let this = if ours(marks) { " · this session" } else { "" };
     let private = if marks.private { " · private" } else { "" };
     format!("{who}{this} · {}{private}", marks.at.ago(now))
+}
+
+/// How what was found out about a failure is left to the next.
+pub const TEACH: &str = "Whoever finds what avoids one of them leaves it to the next: \
+     nahuali learn \"WHAT TO DO INSTEAD\" --fails \"WORDS OF THE ERROR\"";
+
+/// What keeps going wrong, each with the lessons there are about it.
+pub fn failing(state: &State, scope: Scope<'_>, known: &[crate::heard::Known]) -> String {
+    let mut out = String::new();
+    for one in known {
+        out.push_str(&format!("  {:>3} agents  {}\n", one.agents, one.sign));
+        for lesson in state.about_failure(scope, &one.sign).into_iter().take(2) {
+            out.push_str(&format!("              lesson:{}  {}\n", lesson.id, start(&lesson.rule, SHOWN)));
+        }
+    }
+    out
 }
 
 /// A lesson as it is shown to someone about to act: the rule, its moment,

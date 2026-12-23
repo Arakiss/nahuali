@@ -657,12 +657,16 @@ fn a_hook_does_not_wait_for_the_memory_to_wake() {
         let began = std::time::Instant::now();
         let said = desk.feed(&["hook", kind], &input.to_string()).ok();
         let took = began.elapsed();
-        assert!(took < std::time::Duration::from_millis(1000), "{kind} waited {took:?}");
         if kind == "session-start" {
-            assert!(said.contains("waking up") && said.contains("nahuali status"), "{said}");
-        } else {
-            assert_eq!(said, "", "{kind}");
+            // What is not said when a session starts is never said.
+            // On a slow machine it waits all it may, and then says so.
+            let waited =
+                took >= std::time::Duration::from_millis(2400) && said.contains("did not answer in time");
+            assert!(said.contains("importer") || waited, "it waited for the memory, {took:?}: {said}");
+            continue;
         }
+        assert!(took < std::time::Duration::from_millis(1000), "{kind} waited {took:?}");
+        assert_eq!(said, "", "{kind}");
         // The keeper it started is there for whoever comes next.
         let began = std::time::Instant::now();
         assert!(desk.run(&["status"]).ok().contains("importer"));
@@ -825,6 +829,7 @@ fn setup_tells_the_tools_and_takes_it_back_leaving_their_files_as_they_were() {
             .unwrap()
             .ends_with("hook session-start codex")
     );
+    assert!(with["hooks"].get("SubagentStart").is_none(), "only Claude Code says that an agent starts");
     let again = desk.feed(&["setup", "--hooks"], "").ok();
     assert!(again.lines().all(|l| l.starts_with("current")), "a second run changes nothing: {again}");
 
@@ -1905,4 +1910,108 @@ fn compacting_while_others_write_loses_nothing_of_theirs() {
 fn another_id(event: &serde_json::Value) -> String {
     let (rest, last) = event["id"].as_str().unwrap().split_at(25);
     format!("{rest}{}", if last == "Z" { "Y" } else { "Z" })
+}
+
+/// What Claude Code writes in its record of a session when a call fails.
+fn record_failure(record: &Path, id: &str, error: &str) {
+    use std::io::Write;
+    std::fs::create_dir_all(record.parent().unwrap()).unwrap();
+    let line = serde_json::json!({ "type": "user", "message": { "role": "user", "content": [
+        { "type": "tool_result", "tool_use_id": id, "is_error": true, "content": error } ] } });
+    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(record).unwrap();
+    writeln!(file, "{line}").unwrap();
+}
+
+/// A hook of Claude Code, with the record of its session.
+fn claude(desk: &Desk, kind: &str, session: &str, more: serde_json::Value) -> String {
+    let mut input = serde_json::json!({
+        "session_id": session, "cwd": desk.root.join("work"), "tool_name": "Bash", "tool_input": { "command": "ls" },
+        "transcript_path": desk.root.join("records").join(format!("{session}.jsonl")),
+    });
+    input.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    let out = desk.feed(&["hook", kind, "claude-code"], &input.to_string()).ok();
+    if out.is_empty() {
+        return out;
+    }
+    let out: serde_json::Value = serde_json::from_str(&out).unwrap();
+    out["hookSpecificOutput"]["additionalContext"].as_str().unwrap_or_default().to_string()
+}
+
+#[test]
+fn what_keeps_failing_is_learned_without_anyone_writing_it_down() {
+    let desk = Desk::new("failing");
+    let none = serde_json::json!({});
+    desk.run(&["update", "importer", "--line", "reads the formats"]).ok();
+    assert!(desk.run(&["failing"]).ok().contains("nothing has failed"), "nothing yet");
+    let record = |session: &str| desk.root.join("records").join(format!("{session}.jsonl"));
+    for session in ["s1", "s2", "s3"] {
+        record_failure(
+            &record(session),
+            "t1",
+            &format!("Exit code 128\nfatal: '/w/{session}' already exists"),
+        );
+        assert_eq!(claude(&desk, "pre-tool", session, none.clone()), "", "not yet something that repeats");
+    }
+
+    // The fourth hears of it before it does anything, and so does an agent
+    // that starts within its session.
+    let begins = claude(&desk, "session-start", "s4", serde_json::json!({ "source": "startup" }));
+    assert!(begins.contains("importer") && begins.contains("3 agents  fatal: … already exists"), "{begins}");
+    let within = claude(&desk, "subagent-start", "s4", serde_json::json!({ "agent_id": "a1" }));
+    assert!(within.contains("already exists") && !within.contains("importer"), "{within}");
+
+    // When it happens to it all the same, it is told once, and how to leave
+    // what avoids it.
+    record_failure(&record("s4"), "t1", "Exit code 128\nfatal: '/w/s4' already exists");
+    let said = claude(&desk, "pre-tool", "s4", none.clone());
+    assert!(said.contains("stopped 3 other agents") && said.contains("--fails"), "{said}");
+    assert_eq!(claude(&desk, "pre-tool", "s4", none.clone()), "", "once");
+
+    // From then on what it learned comes with the failure, to each agent once.
+    let learned =
+        desk.run(&["learn", "Name the worktree after the branch", "--fails", "already exists fatal"]).ok();
+    assert!(learned.contains("is told after something fails with"), "{learned}");
+    let failing = desk.run(&["failing"]).ok();
+    assert!(
+        failing.contains("4 agents") && failing.contains("Name the worktree after the branch"),
+        "{failing}"
+    );
+    record_failure(&record("s5"), "t1", "fatal: '/w/s5' already exists");
+    let said = claude(&desk, "pre-tool", "s5", none.clone());
+    assert!(said.contains("about what has just failed") && said.contains("Name the worktree"), "{said}");
+    record_failure(&record("s5"), "t2", "fatal: '/w/s5b' already exists");
+    assert_eq!(claude(&desk, "pre-tool", "s5", none.clone()), "", "once");
+    let own = desk.root.join("records/s5/subagents/agent-a9.jsonl");
+    record_failure(&own, "t1", "fatal: '/w/s5c' already exists");
+    let said = claude(&desk, "pre-tool", "s5", serde_json::json!({ "agent_id": "a9" }));
+    assert!(said.contains("Name the worktree"), "another agent of the same session was not told: {said}");
+    assert!(desk.run(&["check", "git worktree add x"]).ok().contains("no lesson applies"));
+}
+
+#[test]
+fn after_a_compaction_an_agent_is_given_back_what_it_wrote_and_what_it_was_told() {
+    let desk = Desk::new("compacted");
+    desk.run(&["learn", "Back up first", "--when", "migrate up"]).ok();
+    for (line, done) in [("reads one format", "the parser"), ("reads two formats", "the second parser")] {
+        let mut command = desk.command(&desk.root.join("work"));
+        command.env("NAHUALI_ACTOR", "builder").env("NAHUALI_PROJECT", "atlas").env("NAHUALI_SESSION", "s1");
+        Said::of(command.args(["update", "importer", "--line", line, "--done", done]).output().unwrap()).ok();
+    }
+    let up = serde_json::json!({ "tool_input": { "command": "bin/migrate up" } });
+    assert!(claude(&desk, "pre-tool", "s1", up.clone()).contains("Back up first"));
+    assert_eq!(claude(&desk, "pre-tool", "s1", up.clone()), "", "once");
+
+    let begins = claude(&desk, "session-start", "s1", serde_json::json!({ "source": "startup" }));
+    assert!(!begins.contains("was compacted"), "{begins}");
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let again = claude(&desk, "session-start", "s1", serde_json::json!({ "source": "compact" }));
+    assert!(again.contains("was compacted") && again.contains("done: the parser"), "{again}");
+    let other = claude(&desk, "session-start", "s2", serde_json::json!({ "source": "compact" }));
+    assert!(!other.contains("was compacted"), "it wrote nothing: {other}");
+
+    assert!(
+        claude(&desk, "pre-tool", "s1", up.clone()).contains("Back up first"),
+        "it can no longer read it"
+    );
+    assert_eq!(claude(&desk, "pre-tool", "s1", up), "", "once again");
 }

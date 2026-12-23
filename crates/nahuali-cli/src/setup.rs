@@ -1,6 +1,6 @@
 //! `nahuali setup`: tell the tools that run agents on this machine about
 //! Nahuali: Claude Code, Codex, Antigravity (`agy`) and Cursor. It writes
-//! the one page an agent reads (the skill) and, with `--hooks`, the three
+//! the one page an agent reads (the skill) and, with `--hooks`, the
 //! calls that bring the memory to an agent by itself. `--remove` takes out
 //! exactly what it put in. `--dry-run` only says.
 
@@ -25,7 +25,7 @@ fn ours(entry: &Value) -> bool {
     })
 }
 
-/// A settings file with our two hooks in it (or out of it). Everything
+/// A settings file with our hooks in it (or out of it). Everything
 /// else in the file is left as it was, in the order it was.
 fn with_hooks(mut settings: Value, exe: &str, tool: &str, remove: bool) -> Value {
     if !settings.is_object() {
@@ -35,7 +35,12 @@ fn with_hooks(mut settings: Value, exe: &str, tool: &str, remove: bool) -> Value
         ("SessionStart", "session-start", None),
         ("PreToolUse", "pre-tool", Some("Bash")),
         ("UserPromptSubmit", "prompt", None),
+        ("SubagentStart", "subagent-start", None),
     ] {
+        // Only Claude Code says when an agent starts within a session.
+        if event == "SubagentStart" && tool != "claude-code" {
+            continue;
+        }
         let mut entries: Vec<Value> = settings["hooks"][event].as_array().cloned().unwrap_or_default();
         entries.retain(|entry| !ours(entry));
         if !remove {

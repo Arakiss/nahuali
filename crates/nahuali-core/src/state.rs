@@ -5,9 +5,10 @@
 //! in any order, give the same state: that is what lets two machines share
 //! a log by copying files.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use crate::event::{Actor, Event, Status, Sure, What};
+use crate::fails;
 use crate::id;
 use crate::rank::{self, Texts};
 use crate::time::Time;
@@ -124,6 +125,8 @@ pub struct Lesson {
     pub rule: String,
     pub moment: String,
     pub when: Vec<String>,
+    /// The failures it is about, in words of what the error says.
+    pub fails: Vec<String>,
     /// It applies to every project.
     pub everywhere: bool,
     /// It stops the act once, not only speaks to it.
@@ -135,8 +138,8 @@ pub struct Lesson {
     pub last_shown: Option<Time>,
     /// How many of those times it stopped the act.
     pub stopped: u32,
-    /// The sessions it was shown in: once each is enough.
-    pub sessions: BTreeSet<String>,
+    /// The sessions it was shown in, and when last: once each is enough.
+    pub sessions: BTreeMap<String, Time>,
 }
 
 impl Lesson {
@@ -433,6 +436,7 @@ impl State {
                     rule: learn.rule.clone(),
                     moment: learn.moment.clone(),
                     when: learn.when.clone(),
+                    fails: learn.fails.clone(),
                     everywhere: learn.everywhere,
                     stop: learn.stop,
                     marks: Marks::of(event),
@@ -440,7 +444,7 @@ impl State {
                     shown: 0,
                     last_shown: None,
                     stopped: 0,
-                    sessions: BTreeSet::new(),
+                    sessions: BTreeMap::new(),
                 });
             }
             What::Retire(retire) => {
@@ -485,7 +489,7 @@ impl State {
                         lesson.stopped += u32::from(shown.stopped);
                         lesson.last_shown = Some(event.at);
                         if let Some(session) = &shown.session {
-                            lesson.sessions.insert(session.clone());
+                            lesson.sessions.insert(session.clone(), event.at);
                         }
                     }
                 }
@@ -540,12 +544,20 @@ impl State {
         let mut applies: Vec<Applies<'_>> = self
             .lessons(scope)
             .into_iter()
+            // One that is only about a failure has no command to wait for.
+            .filter(|lesson| !lesson.when.is_empty() || lesson.fails.is_empty())
             .filter_map(|lesson| {
                 words::marks(&lesson.moment, &lesson.when, doing).map(|because| Applies { lesson, because })
             })
             .collect();
         applies.sort_by_key(|a| !a.lesson.stop);
         applies
+    }
+
+    /// The lessons about a failure, by what its error says, the newest first.
+    pub fn about_failure(&self, scope: Scope<'_>, error: &str) -> Vec<&Lesson> {
+        let about = |lesson: &&Lesson| lesson.fails.iter().any(|words| fails::is_about(words, error));
+        self.lessons(scope).into_iter().filter(about).collect()
     }
 
     /// The notes still kept that this scope sees, the newest first.

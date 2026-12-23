@@ -26,9 +26,9 @@ use crate::{Failure, env, help, parse, usage, words};
 
 /// The verbs a person or an agent is meant to use. One not used in a while
 /// is a verb nobody needs, or one nobody finds.
-const VERBS: [&str; 17] = [
+const VERBS: [&str; 18] = [
     "status", "update", "ask", "answer", "learn", "check", "lessons", "retire", "note", "recall", "forget",
-    "where", "doctor", "export", "board", "compact", "show",
+    "where", "doctor", "export", "board", "compact", "show", "failing",
 ];
 
 /// What runs for as long as someone looks at it: how long it took says nothing.

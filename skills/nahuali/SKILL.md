@@ -30,7 +30,10 @@ it says as true. If you know it is over, close it with `--status done`. A card m
 
 With the hooks, a session starts with a short version of this: every
 question waiting on the person and the work changed last. When it says
-there is more, or that the memory is waking up, run `nahuali status`.
+there is more, or that the memory did not answer in time, run `nahuali status`.
+
+It may also list **what keeps failing here**: errors that stopped three or
+more agents in the last seven days. Do not repeat them.
 
 ## When the state of your work changes
 
@@ -86,6 +89,11 @@ nahuali learn "Agent worktrees start from the default branch, not from the branc
   every command that has it. Give it whenever you can; without it the words
   of the moment are used, which is less exact. Repeat `--when` for other
   shapes of the same moment.
+- `--fails "WORDS OF THE ERROR"` when the mistake shows only in how it
+  fails: `nahuali learn "Write the path whole" --fails "rm cannot verify
+  variable"`. It is told right after that failure. When you are told that a
+  failure keeps stopping agents and you find what avoids it, leave it so.
+  `nahuali failing` lists them.
 - `--everywhere` when it is not about this project. `--stop` when repeating
   the mistake is costly enough that the command should be refused once.
 

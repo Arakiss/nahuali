@@ -6,6 +6,7 @@
 mod args;
 mod doctor;
 mod env;
+mod heard;
 mod help;
 mod hook;
 mod keeper;
@@ -77,9 +78,13 @@ learn \"RULE\"
                               (or only --when, and the moment is that command)
   --when \"WORDS\"              two or three words a command has at that moment, as it writes them and in
                               their order: \"worktree add\", \"i18n/es.json\" (repeatable)
+  --fails \"WORDS\"             or what its error says, when the mistake shows only in how it fails:
+                              \"already exists worktree\" (repeatable)
   --everywhere                it applies to every project
   --stop                      serious enough to stop the command once, not only to be told
   nahuali lessons             every lesson in force here (--told: the one told most often first)
+  nahuali failing             what keeps going wrong here these days, heard from Claude Code's own
+                              record (--json). Kept on this machine only; NAHUALI_FAILURES=off stops it
   nahuali retire LESSON \"WHY\" it stopped being true
 
 note \"TEXT\"
@@ -266,6 +271,7 @@ fn verb(name: &str) -> Option<Verb> {
         "learn" => more::learn,
         "check" => more::check,
         "lessons" => more::lessons,
+        "failing" => more::failing,
         "retire" => more::retire,
         "note" => more::note,
         "recall" => more::recall,
