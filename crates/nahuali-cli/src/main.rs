@@ -557,7 +557,6 @@ fn compact(argv: &[String]) -> Result<String, Failure> {
     }
     let db = home.join("db");
     let before = megabytes(&db);
-    Remote::at(&home).stop();
     let done = keeper::compact(&home)
         .map_err(|why| Failure::Refused(format!("the memory was not compacted: {why}")))?;
     let commands = match done.commands {

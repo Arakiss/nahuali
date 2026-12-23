@@ -20,7 +20,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{Hash, Hasher};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -69,6 +69,9 @@ const INDEX: u64 = 1;
 /// takes the place of.
 const FRESH: &str = "db.new";
 pub const BEFORE: &str = "db.before";
+
+/// What a keeper that finds another one says.
+const TAKEN: &str = "another keeper has this memory";
 
 /// How long a keeper waits for one that is leaving to close the database.
 const CLOSING: Duration = Duration::from_secs(15);
@@ -799,7 +802,7 @@ async fn open(home: &Path) -> Result<Surreal<Any>, String> {
             },
         };
         if this.answers() {
-            return Err("another keeper has this memory".to_string());
+            return Err(TAKEN.to_string());
         }
         if began.elapsed() > CLOSING {
             return Err(why);
@@ -905,6 +908,9 @@ async fn rewrite(home: &Path) -> Result<Compacted, String> {
 async fn run(home: &Path, stay: bool) -> Result<(), String> {
     let began = Instant::now();
     std::fs::create_dir_all(home.join("local")).map_err(text)?;
+    if Marked::is_on(home) {
+        return Err("the memory is being compacted".to_string());
+    }
     // Opening the database is what makes this the only keeper: a second
     // one is refused here and leaves.
     let db = open(home).await?;
@@ -1079,7 +1085,49 @@ pub fn serve(home: &Path, stay: bool) -> Result<(), String> {
 
 /// `nahuali compact`: the memory written again, with nothing it does not need.
 pub fn compact(home: &Path) -> Result<Compacted, String> {
-    runtime()?.block_on(rewrite(home))
+    let _marked = Marked::begin(home)?;
+    let runtime = runtime()?;
+    // While others work, a keeper may have started just before the mark.
+    let mut again = 3;
+    loop {
+        remote::Remote::at(home).stop();
+        match runtime.block_on(rewrite(home)) {
+            Err(why) if why == TAKEN && again > 0 => again -= 1,
+            done => return done,
+        }
+    }
+}
+
+/// The mark that a memory is being compacted: a keeper that would start
+/// leaves at once, and the command that wanted it tries again until it can.
+struct Marked(PathBuf);
+
+/// A mark older than this was left by a compaction that was cut short.
+const MARKED_FOR: Duration = Duration::from_secs(120);
+
+impl Marked {
+    fn begin(home: &Path) -> Result<Self, String> {
+        let mark = Self(home.join("local").join("compacting"));
+        std::fs::create_dir_all(home.join("local")).map_err(text)?;
+        if Self::is_on(home) {
+            // Not dropped here: the mark is another's.
+            std::mem::forget(mark);
+            return Err("it is already being compacted".to_string());
+        }
+        std::fs::write(&mark.0, std::process::id().to_string()).map_err(text)?;
+        Ok(mark)
+    }
+
+    fn is_on(home: &Path) -> bool {
+        let made = std::fs::metadata(home.join("local").join("compacting")).and_then(|m| m.modified());
+        made.is_ok_and(|made| made.elapsed().is_ok_and(|age| age < MARKED_FOR))
+    }
+}
+
+impl Drop for Marked {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }
 
 fn runtime() -> Result<tokio::runtime::Runtime, String> {

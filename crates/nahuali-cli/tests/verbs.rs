@@ -1851,3 +1851,25 @@ fn work_nobody_touches_goes_quiet_and_does_not_fill_the_board() {
     desk.run(&["update", "drawings", "--line", "back to it"]).ok();
     assert!(!desk.run(&["status"]).ok().contains("QUIET"), "one word brings it back");
 }
+
+#[test]
+fn compacting_while_others_write_loses_nothing_of_theirs() {
+    let desk = Desk::new("busy");
+    desk.run(&["update", "first", "--line", "starts the keeper"]).ok();
+    std::thread::scope(|scope| {
+        for writer in 0..4 {
+            let desk = &desk;
+            scope.spawn(move || {
+                for i in 0..8 {
+                    desk.run(&["update", &format!("work-{writer}-{i}"), "--line", "written meanwhile"]).ok();
+                }
+            });
+        }
+        for _ in 0..2 {
+            let said = desk.run(&["compact"]).ok();
+            assert!(said.contains("every one checked"), "{said}");
+        }
+    });
+    assert_eq!(desk.run(&["export"]).ok().lines().count(), 33);
+    assert!(!desk.home().join("local").join("compacting").exists());
+}
