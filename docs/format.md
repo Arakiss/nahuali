@@ -119,6 +119,19 @@ then `id`, applied one after another.
 Because the order comes from the events themselves, the same events give
 the same state wherever they came from and however often they arrive.
 
+Work that was moving and has had no word for 14 days is shown as quiet. It
+is not an event: nobody said it, and any update ends it. Work blocked, or
+waiting on an answer, is not quiet however old it is.
+
+A line holds 1000 characters, a goal, a question, a rule or a note 2000. All
+of it is kept. Where many are shown together only the first 280 are, and
+`nahuali show NAME` shows one whole.
+
+Which project something is about: `--project`, then `NAHUALI_PROJECT`, then
+the repository of this directory. Outside a repository it is the name of the
+directory, and that is a guess. So an update to work that one project alone
+holds goes to that project, and an answer says when a project is started.
+
 ## When a lesson applies
 
 No model is asked. A command about to run is read as the shell reads it: a

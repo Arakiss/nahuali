@@ -256,9 +256,8 @@ fn a_mistake_on_the_command_line_is_told_apart_from_a_refusal() {
 fn a_mistake_says_what_was_meant() {
     let desk = Desk::new("meant");
     let err = |args: &[&str]| desk.run(args).err;
-    assert!(err(&["update", "importer", "--state", "done"]).contains("did you mean --status?"));
-    assert!(err(&["ask", "Ship it?", "--holds", "importer"]).contains("did you mean --work?"));
-    let said = err(&["learn", "Rebase first", "--when", "git push"]);
+    assert!(err(&["update", "importer", "--stauts", "done"]).contains("did you mean --status?"));
+    let said = err(&["learn", "Rebase first"]);
     assert!(
         said.contains("--moment says when") && said.contains("--when gives words of the command"),
         "{said}"
@@ -266,9 +265,9 @@ fn a_mistake_says_what_was_meant() {
     assert!(err(&["update", "Agy Global Config", "--line", "x"]).contains("as `agy-global-config`"));
 
     desk.run(&["update", "importer", "--line", "reading the files"]).ok();
-    let long = "a".repeat(300);
+    let long = "a".repeat(1100);
     let said = err(&["update", "importer", "--line", &long]);
-    assert!(said.contains("at most 280 characters, and this one has 300"), "{said}");
+    assert!(said.contains("at most 1000 characters, and this one has 1100"), "{said}");
     assert!(said.contains("--done") && said.contains("--next"), "{said}");
 
     let said = err(&["ask", "Which?", "--work", "ghost"]);
@@ -586,11 +585,12 @@ fn the_start_of_a_session_stays_small_however_much_work_is_held() {
     let input = serde_json::json!({ "session_id": "s1", "cwd": desk.root.join("work") }).to_string();
     // Fifty cards, written as lines a keeper takes in when it starts, a
     // minute apart, the last the most recent.
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
     let lines: String = (0..50)
         .map(|i| {
             serde_json::json!({
                 "v": 1, "id": format!("01M8AJ13QQ6QJ86PAVM6W{i:05}"),
-                "at": format!("2026-11-20T{:02}:{:02}:00Z", 10 + i / 60, i % 60),
+                "at": nahuali_core::Time::from_millis(now - (50 - i) * 60_000).rfc3339(),
                 "by": { "agent": "builder" }, "project": "atlas", "sure": "claimed",
                 "what": { "work": { "work": format!("slice-{i:02}"),
                     "line": format!("slice {i} of the importer reads the old format, review left"),
@@ -765,7 +765,7 @@ fn the_same_verbs_answer_over_the_model_context_protocol() {
         .iter()
         .map(|t| t["name"].as_str().unwrap())
         .collect();
-    assert_eq!(tools, ["status", "update", "ask", "answer", "learn", "check", "note", "recall"]);
+    assert_eq!(tools, ["status", "update", "ask", "answer", "learn", "check", "note", "show", "recall"]);
     assert_eq!(answers[1]["result"]["tools"][1]["inputSchema"]["required"], serde_json::json!(["work"]));
     assert_eq!(answers[2]["result"]["isError"], false);
     assert_eq!(answers[2]["result"]["content"][0]["text"], "borealis/pricing · moving · drafted\n");
@@ -1247,7 +1247,9 @@ fn machines_that_worked_alone_hold_the_same_once_they_meet() {
     assert!(joining(&laptop, &addr, &key).ok().contains("took 1, gave 2"));
     assert!(joining(&mini, &addr, &key).ok().contains("took 3, gave 1"));
     // The laptop never talks to the mini: it finds its lesson on the pc.
-    assert!(laptop.run(&["node", "sync"]).ok().contains("took 1, gave 0"));
+    // Its keeper also goes by itself now and then, and may have been first:
+    // what counts is what it holds, below.
+    assert!(laptop.run(&["node", "sync"]).ok().contains("gave 0"));
     let held: Vec<String> = [&pc, &laptop, &mini].iter().map(|d| d.run(&["export"]).ok()).collect();
     assert_eq!(held[0].lines().count(), 4);
     assert!(held[0] == held[1] && held[1] == held[2], "every machine holds the same events");
@@ -1734,4 +1736,147 @@ fn compacting_loses_nothing_but_the_commands_old_showings_held() {
     desk.run(&["stop"]).ok();
     std::fs::rename(desk.home().join("db"), desk.home().join("db.before")).unwrap();
     assert_eq!(desk.run(&["export"]).ok(), before);
+}
+
+#[test]
+fn what_can_only_mean_one_thing_is_taken_as_it() {
+    let desk = Desk::new("taken");
+    desk.run(&["update", "importer", "--summary", "reading the files", "--state", "in-progress"]).ok();
+    assert!(desk.run(&["ask", "Which format?", "--holds", "importer"]).ok().starts_with("ask:"));
+    assert!(desk.run(&["status"]).ok().contains("importer  waiting on ask:"));
+    let said = desk.run(&["update", "atlas/exporter", "--blocked", "the audit", "--status", "moving"]).ok();
+    assert_eq!(said, "atlas/exporter · blocked by the audit\n", "as the board of every project names it");
+    assert!(
+        desk.run(&["update", "borealis/exporter", "--project", "cobalt", "--line", "x"])
+            .err
+            .contains("another")
+    );
+    let said = desk.run(&["learn", "Rebase first", "--when", "git push"]).ok();
+    assert!(said.starts_with("lesson:"), "{said}");
+    assert!(desk.run(&["lessons"]).ok().contains("when: before `git push`"));
+}
+
+#[test]
+fn a_long_line_is_kept_whole_and_shown_by_its_start() {
+    let desk = Desk::new("whole");
+    let long = format!("{}and the end of it", "word ".repeat(120));
+    desk.run(&["update", "importer", "--line", &long, "--next", "review"]).ok();
+    desk.run(&["update", "importer", "--done", "first part"]).ok();
+    let status = desk.run(&["status"]).ok();
+    assert!(status.contains("word …\n") && !status.contains("the end of it"), "{status}");
+    let shown = desk.run(&["show", "importer"]).ok();
+    assert!(shown.starts_with("atlas/importer · moving\n") && shown.contains("and the end of it"), "{shown}");
+    assert!(shown.contains("HOW IT GOT HERE") && shown.contains("done: first part"), "{shown}");
+    assert!(desk.run(&["status", "--json"]).ok().contains("and the end of it"));
+
+    let note = desk.run(&["note", "The audit is on the 20th"]).ok();
+    let name = note.split_whitespace().next().unwrap();
+    assert!(desk.run(&["show", name]).ok().contains("The audit is on the 20th"));
+    let ask = desk.run(&["ask", &format!("Which? {long}"), "--recommends", &long]).ok();
+    let ask = ask.split_whitespace().next().unwrap().to_string();
+    assert!(!desk.run(&["status"]).ok().contains("and the end of it"), "a question too");
+    assert_eq!(desk.run(&["show", &ask]).ok().matches("and the end of it").count(), 2);
+    desk.run(&["answer", &ask, &long]).ok();
+    assert!(!desk.run(&["status"]).ok().contains("and the end of it"), "and an answer");
+    assert!(desk.run(&["show", &ask]).ok().contains("and the end of it"));
+    assert!(desk.run(&["show", "ghost"]).err.contains("no work called `ghost`"));
+}
+
+#[test]
+fn outside_a_repository_a_card_goes_to_the_project_that_holds_it() {
+    let desk = Desk::new("astray");
+    desk.run(&["update", "importer", "--line", "ready"]).ok();
+    let astray = desk.root.join("plates");
+    std::fs::create_dir_all(&astray).unwrap();
+    let there = |args: &[&str]| {
+        // Never the repository this test runs in.
+        let mut c = desk.command(&astray);
+        Said::of(
+            c.env("GIT_CEILING_DIRECTORIES", &desk.root)
+                .env("NAHUALI_ACTOR", "b")
+                .args(args)
+                .output()
+                .unwrap(),
+        )
+        .ok()
+    };
+    let said = there(&["update", "importer", "--line", "from elsewhere"]);
+    assert!(
+        said.starts_with("atlas/importer · moving · from elsewhere\n  in atlas, the project that"),
+        "{said}"
+    );
+    let said = there(&["note", "About the importer", "--about", "importer"]);
+    assert!(said.contains("kept in atlas\n  in atlas, the project that"), "{said}");
+    let said = there(&["update", "drawings", "--line", "new"]);
+    assert!(said.contains("this starts the project `plates`"), "{said}");
+    let said = there(&["update", "drawings", "--line", "again"]);
+    assert_eq!(said, "plates/drawings · moving · again\n", "said once");
+}
+
+#[test]
+fn recall_says_how_many_there_are_and_not_only_how_many_it_shows() {
+    let desk = Desk::new("of-all");
+    for i in 0..12 {
+        desk.run(&["note", &format!("Column {i} of the importer")]).ok();
+    }
+    let said = desk.run(&["recall", "importer"]).ok();
+    assert!(
+        said.starts_with("atlas · 8 of 12 things known about \"importer\" · `--limit 12` shows more\n"),
+        "{said}"
+    );
+    assert!(desk.run(&["recall", "importer", "--limit", "12"]).ok().starts_with("atlas · 12 things known"));
+}
+
+#[test]
+fn work_nobody_touches_goes_quiet_and_does_not_fill_the_board() {
+    let desk = Desk::new("quiet");
+    desk.run(&["update", "importer", "--line", "ready"]).ok();
+    desk.run(&["update", "exporter", "--line", "half way"]).ok();
+    // The same two, one of them said twenty days ago.
+    let lines: Vec<String> = desk.run(&["export"]).ok().lines().map(str::to_string).collect();
+    let mut old: serde_json::Value = serde_json::from_str(&lines[1]).unwrap();
+    old["at"] = "2026-01-02T10:00:00Z".into();
+    old["what"]["work"]["work"] = "drawings".into();
+    old["id"] = format!("{}Z", &old["id"].as_str().unwrap()[..25]).into();
+    std::fs::create_dir_all(desk.home().join("log")).unwrap();
+    std::fs::write(desk.home().join("log").join("old.jsonl"), format!("{old}\n")).unwrap();
+    desk.run(&["stop"]).ok();
+    let status = desk.run(&["status"]).ok();
+    let (work, quiet) = status.split_once("\nQUIET").unwrap();
+    assert!(work.contains("importer") && !work.contains("drawings"), "{status}");
+    assert!(quiet.contains("  drawings  builder · "), "{status}");
+    assert!(desk.run(&["show", "drawings"]).ok().starts_with("atlas/drawings · quiet\n"));
+    let start = |desk: &Desk| {
+        let input = serde_json::json!({ "session_id": "s1", "cwd": desk.root.join("work") }).to_string();
+        desk.feed(&["hook", "session-start"], &input).ok()
+    };
+    let said = start(&desk);
+    assert!(!said.contains("drawings") && said.contains("+1 piece of work nobody has touched"), "{said}");
+    desk.run(&["update", "importer", "--status", "done"]).ok();
+    desk.run(&["update", "exporter", "--status", "done"]).ok();
+    assert!(start(&desk).contains("drawings"), "when all is quiet, what was said last is where to start");
+    desk.run(&["update", "drawings", "--line", "back to it"]).ok();
+    assert!(!desk.run(&["status"]).ok().contains("QUIET"), "one word brings it back");
+}
+
+#[test]
+fn compacting_while_others_write_loses_nothing_of_theirs() {
+    let desk = Desk::new("busy");
+    desk.run(&["update", "first", "--line", "starts the keeper"]).ok();
+    std::thread::scope(|scope| {
+        for writer in 0..4 {
+            let desk = &desk;
+            scope.spawn(move || {
+                for i in 0..8 {
+                    desk.run(&["update", &format!("work-{writer}-{i}"), "--line", "written meanwhile"]).ok();
+                }
+            });
+        }
+        for _ in 0..2 {
+            let said = desk.run(&["compact"]).ok();
+            assert!(said.contains("every one checked"), "{said}");
+        }
+    });
+    assert_eq!(desk.run(&["export"]).ok().lines().count(), 33);
+    assert!(!desk.home().join("local").join("compacting").exists());
 }

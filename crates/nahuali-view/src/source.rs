@@ -91,6 +91,8 @@ pub enum WorkStatus {
     /// Stopped on an answer from the person.
     Waiting,
     NotStarted,
+    /// It was moving, and nobody has said anything about it in a long time.
+    Quiet,
     Done,
 }
 
@@ -101,6 +103,7 @@ impl WorkStatus {
             Self::Blocked(_) => "blocked",
             Self::Waiting => "waiting on you",
             Self::NotStarted => "not started",
+            Self::Quiet => "quiet: nobody has said anything about it lately",
             Self::Done => "done",
         }
     }

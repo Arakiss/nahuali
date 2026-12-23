@@ -198,6 +198,9 @@ pub enum Standing {
     /// Stopped on these open asks.
     Waiting(Vec<String>),
     NotStarted,
+    /// It was moving, and nobody has said anything about it in a long time:
+    /// what its card says may not be true any more.
+    Quiet,
     Done,
 }
 
@@ -208,6 +211,7 @@ impl Standing {
             Self::Blocked(_) => "blocked",
             Self::Waiting(_) => "waiting on the person",
             Self::NotStarted => "not started",
+            Self::Quiet => "quiet",
             Self::Done => "done",
         }
     }
@@ -219,7 +223,8 @@ impl Standing {
             Self::Blocked(_) => 1,
             Self::Moving => 2,
             Self::NotStarted => 3,
-            Self::Done => 4,
+            Self::Quiet => 4,
+            Self::Done => 5,
         }
     }
 }
@@ -277,6 +282,9 @@ fn find<'a, T>(map: &'a BTreeMap<String, T>, kind: &str, name: &str) -> Result<&
         _ => Err(NoAsk::Unknown),
     }
 }
+
+/// Work that was moving is quiet after this long without a word.
+pub const QUIET_AFTER: u64 = 14 * 86_400;
 
 /// A finished piece of work leaves the board a day later.
 const DONE_STAYS: u64 = 86_400;
@@ -675,6 +683,33 @@ impl State {
         }
     }
 
+    /// Where a piece of work stands as of a moment: as [`State::standing`],
+    /// but work that was moving and has had no word for `QUIET_AFTER` is
+    /// quiet. Nobody has to come back to say that it stopped.
+    pub fn standing_at(&self, work: &Work, now: Time) -> Standing {
+        match self.standing(work) {
+            Standing::Moving if work.marks.at.until(now) >= QUIET_AFTER => Standing::Quiet,
+            other => other,
+        }
+    }
+
+    /// The projects that hold work of this name that is not done.
+    pub fn projects_with(&self, slug: &str) -> Vec<&str> {
+        let open = self.works.values().filter(|w| w.slug == slug && w.status != Status::Done);
+        open.map(|w| w.marks.project.as_str()).collect()
+    }
+
+    /// Whether anything was ever said in a project.
+    pub fn has_project(&self, project: &str) -> bool {
+        self.works
+            .values()
+            .map(|w| &w.marks)
+            .chain(self.asks.values().map(|a| &a.marks))
+            .chain(self.lessons.values().map(|l| &l.marks))
+            .chain(self.notes.values().map(|n| &n.marks))
+            .any(|m| m.project == project)
+    }
+
     /// What waits on the person, the longest wait first.
     pub fn open_asks(&self, scope: Scope<'_>) -> Vec<&Ask> {
         let mut asks: Vec<&Ask> =
@@ -692,7 +727,9 @@ impl State {
             .filter(|w| scope.sees(&w.marks))
             .filter(|w| w.status != Status::Done || w.marks.at.until(now) < DONE_STAYS)
             .collect();
-        works.sort_by_key(|w| (self.standing(w).rank(), std::cmp::Reverse(w.marks.at), w.slug.clone()));
+        works.sort_by_key(|w| {
+            (self.standing_at(w, now).rank(), std::cmp::Reverse(w.marks.at), w.slug.clone())
+        });
         works
     }
 

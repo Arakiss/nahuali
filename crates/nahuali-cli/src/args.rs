@@ -26,6 +26,11 @@ impl Args {
                 Some((name, value)) => (name, Some(value.to_string())),
                 None => (name, None),
             };
+            let takes = |name: &str| valued.contains(&name) || flags.contains(&name);
+            let name = match SAID_FOR.iter().find(|(from, to)| *from == name && !takes(name) && takes(to)) {
+                Some((_, to)) => to,
+                None => name,
+            };
             if valued.contains(&name) {
                 let value = match inline {
                     Some(value) => value,
@@ -53,22 +58,34 @@ impl Args {
         self.values.iter().filter(|(n, _)| n == name).map(|(_, v)| v.clone()).collect()
     }
 
+    /// Say a value as if it had been given, unless one was.
+    pub fn assume(&mut self, name: &str, value: &str) {
+        if self.value(name).is_none() {
+            self.values.push((name.to_string(), value.to_string()));
+        }
+    }
+
     pub fn has(&self, name: &str) -> bool {
         self.flags.iter().any(|f| f == name)
     }
 }
 
-/// Names agents reach for that mean one this command has and look nothing
-/// like it: the board shows an ask's work as `holds importer`. Seen in
-/// `nahuali usage`. A slip of a letter or two needs no entry here.
-const SAID_FOR: [(&str, &str); 2] = [("holds", "work"), ("hold", "work")];
+/// Names agents reach for that mean one this command has: the board shows an
+/// ask's work as `holds importer`. Seen in `nahuali usage`, and taken as what
+/// they mean, since nothing else could be. A slip of a letter or two is not
+/// here: it is refused, and says what was probably meant.
+const SAID_FOR: [(&str, &str); 6] = [
+    ("holds", "work"),
+    ("hold", "work"),
+    ("state", "status"),
+    ("summary", "line"),
+    ("recommend", "recommends"),
+    ("block", "blocks"),
+];
 
-/// The name that was most likely meant: one the board's words point to, or
-/// one a slip of two letters away. None when nothing is that close.
+/// The name that was most likely meant: one a slip of two letters away. None
+/// when nothing is that close.
 fn meant<'a>(typed: &str, known: &[&'a str]) -> Option<&'a str> {
-    if let Some(&(_, to)) = SAID_FOR.iter().find(|(from, to)| *from == typed && known.contains(to)) {
-        return known.iter().copied().find(|k| *k == to);
-    }
     if typed.chars().count() < 4 {
         return None;
     }
@@ -131,11 +148,14 @@ mod tests {
     #[test]
     fn a_name_that_was_meant_is_named() {
         let said = |line: &str, valued: &[&str]| Args::parse(&argv(line), valued, &[]).unwrap_err();
+        let taken = |line: &str, valued: &[&str]| Args::parse(&argv(line), valued, &[]).unwrap();
+        assert_eq!(taken("importer --state done", &["line", "status"]).value("status"), Some("done"));
+        assert_eq!(taken("q --holds=importer", &["blocks", "work"]).value("work"), Some("importer"));
         assert_eq!(
-            said("importer --state done", &["line", "status"]),
-            "--state is not something this command takes\n  did you mean --status?"
+            said("importer --state done", &["line"]),
+            "--state is not something this command takes",
+            "only where what it means is taken"
         );
-        assert!(said("q --holds importer", &["blocks", "work"]).ends_with("did you mean --work?"));
         assert!(said("x --stauts done", &["status"]).ends_with("did you mean --status?"), "a slip");
         assert_eq!(
             said("x --zzz", &["status"]),

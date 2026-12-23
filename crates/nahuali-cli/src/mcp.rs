@@ -111,6 +111,11 @@ const TOOLS: &[Tool] = &[
         ],
     },
     Tool {
+        name: "show",
+        says: "One card, ask, lesson or note whole, by the name the board gives it. status shows only the start of long texts.",
+        takes: &[("name", Kind::Word, "importer, atlas/importer, ask:k3f9q2, lesson:… or note:….")],
+    },
+    Tool {
         name: "recall",
         says: "What is known about something: cards, decisions, lessons and notes that hold every word you ask for. Nothing known is a normal answer.",
         takes: &[

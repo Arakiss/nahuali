@@ -36,7 +36,7 @@ These happened in one working week, and each is a failure of memory, not of the 
 
 | Thing | What it is | Its life |
 | --- | --- | --- |
-| Work | A named piece of work with one card: what is true now, what is done, what is next | The card is overwritten. Its past stays readable behind it |
+| Work | A named piece of work with one card: what is true now, what is done, what is next | The card is overwritten. Its past stays readable behind it, with `nahuali show NAME`. Work nobody touches in 14 days is set apart as quiet |
 | Ask | A question for you, with what it blocks and the answer the agent would give | Open and in sight until someone closes it. It never expires |
 | Decision | An answered ask | Kept, with who decided |
 | Lesson | A rule learned from a failure, with the moment it applies | Shown when that moment comes. Retired when it stops being true |
@@ -248,7 +248,7 @@ No copy of Nahuali has to be trusted for these to hold: they are permissions of 
 ```sh
 nahuali setup            # writes the one page an agent reads, for Claude Code, Codex, Antigravity and Cursor
 nahuali setup --hooks    # also, in each: the board at the start of a session, lessons before a command
-nahuali mcp              # the same eight verbs over the Model Context Protocol
+nahuali mcp              # the same verbs over the Model Context Protocol
 nahuali doctor           # whether every part is right, and what to do about the ones that are not
 nahuali usage            # how it was used here lately, and where it got in the way
 ```
