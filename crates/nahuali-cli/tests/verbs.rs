@@ -1716,8 +1716,7 @@ fn compacting_loses_nothing_but_the_commands_old_showings_held() {
         .unwrap()
         .replace(r#""doing":"""#, r#""doing":"psql hunter2""#);
     let mut renamed: serde_json::Value = serde_json::from_str(&old).unwrap();
-    let as_new = renamed["id"].as_str().unwrap().chars().take(25).collect::<String>() + "Z";
-    renamed["id"] = as_new.into();
+    renamed["id"] = another_id(&renamed).into();
     std::fs::create_dir_all(desk.home().join("log")).unwrap();
     std::fs::write(desk.home().join("log").join("old.jsonl"), format!("{renamed}\n")).unwrap();
     desk.run(&["stop"]).ok();
@@ -1837,7 +1836,7 @@ fn work_nobody_touches_goes_quiet_and_does_not_fill_the_board() {
     let mut old: serde_json::Value = serde_json::from_str(&lines[1]).unwrap();
     old["at"] = "2026-01-02T10:00:00Z".into();
     old["what"]["work"]["work"] = "drawings".into();
-    old["id"] = format!("{}Z", &old["id"].as_str().unwrap()[..25]).into();
+    old["id"] = another_id(&old).into();
     std::fs::create_dir_all(desk.home().join("log")).unwrap();
     std::fs::write(desk.home().join("log").join("old.jsonl"), format!("{old}\n")).unwrap();
     desk.run(&["stop"]).ok();
@@ -1879,4 +1878,10 @@ fn compacting_while_others_write_loses_nothing_of_theirs() {
     });
     assert_eq!(desk.run(&["export"]).ok().lines().count(), 33);
     assert!(!desk.home().join("local").join("compacting").exists());
+}
+
+/// An id beside the one an event has, and never the same.
+fn another_id(event: &serde_json::Value) -> String {
+    let (rest, last) = event["id"].as_str().unwrap().split_at(25);
+    format!("{rest}{}", if last == "Z" { "Y" } else { "Z" })
 }

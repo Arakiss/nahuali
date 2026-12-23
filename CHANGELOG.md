@@ -8,10 +8,50 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [0.3.0] - 2026-12-23
 
+What 27 days of real use by three agent tools showed, repaired.
+
+**After upgrading**, run `nahuali compact` once: it takes out the commands
+that lessons recorded before 0.2.0, which can carry a password, and gives
+the disk back. Upgrade every copy of `nahuali` on a machine together: an
+older one does not find the keeper of this one.
+
 ### Added
 
-- **cli:** take the calls agents make, and set quiet work apart ([#18](https://github.com/Arakiss/nahuali/pull/18))
-- **keeper:** find the keeper from anywhere, and keep the database small ([#17](https://github.com/Arakiss/nahuali/pull/17))
+- **compact:** write the memory again without what it no longer needs, every
+  event checked before the new one takes its place. A real memory went from
+  829 MB to 11 MB, and its first command after a quiet while from 6.5 s to
+  0.2 s ([#17](https://github.com/Arakiss/nahuali/pull/17))
+- **show:** one card, ask, lesson or note whole, and how it got there, also
+  over MCP ([#18](https://github.com/Arakiss/nahuali/pull/18))
+- **board:** work that was moving and has had no word for 14 days is set
+  apart as quiet, in `status`, at the start of a session and on the board
+  ([#18](https://github.com/Arakiss/nahuali/pull/18))
+
+### Changed
+
+- **cli:** a line holds 1000 characters instead of 280, and is shown by its
+  start where many are shown together. One update in nine was refused for it
+  ([#18](https://github.com/Arakiss/nahuali/pull/18))
+- **cli:** `--state`, `--summary` and `--holds` are taken as what they mean,
+  `atlas/importer` works wherever work is named, and `learn --when` no
+  longer needs `--moment` ([#18](https://github.com/Arakiss/nahuali/pull/18))
+- **cli:** outside a repository, an update goes to the one project that holds
+  that work, and an answer says when a project is started
+  ([#18](https://github.com/Arakiss/nahuali/pull/18))
+- **deps:** SurrealDB 4.1, which opens a memory written by 4.0
+  ([#15](https://github.com/Arakiss/nahuali/pull/15))
+
+### Fixed
+
+- **keeper:** a command with another `TMPDIR` finds the same keeper instead of
+  failing after twenty seconds with its update lost
+  ([#17](https://github.com/Arakiss/nahuali/pull/17))
+- **keeper:** the database no longer grows each time the keeper starts
+  ([#17](https://github.com/Arakiss/nahuali/pull/17))
+- **recall:** says "8 of 30 things" where it said "8"
+  ([#18](https://github.com/Arakiss/nahuali/pull/18))
+- **cli:** `nahuali status | head` no longer panics
+  ([#17](https://github.com/Arakiss/nahuali/pull/17))
 
 ## [0.2.0] - 2026-12-23
 
