@@ -9,7 +9,7 @@ use crate::{Failure, env, open, parse, placed, settle, sign, sign_anywhere, text
 
 /// `nahuali learn "RULE" --moment "WHEN" [--when "WORDS"]… [--everywhere] [--stop]`
 pub fn learn(argv: &[String]) -> Result<String, Failure> {
-    let mut args = parse(argv, &["moment", "when"], &["everywhere", "stop"])?;
+    let mut args = parse(argv, &["moment", "when", "fails"], &["everywhere", "stop"])?;
     let [rule] = words(
         &args,
         "learn takes one rule, in quotes: nahuali learn \"Agent worktrees start from the default branch\" --moment \"before spawning an agent in a worktree\"",
@@ -17,7 +17,9 @@ pub fn learn(argv: &[String]) -> Result<String, Failure> {
     // The words of a command say when as well as a sentence does.
     let marks = args.values("when");
     let from_marks = (!marks.is_empty()).then(|| format!("before `{}`", marks.join("` or `")));
-    let moment = args.value("moment").map(str::to_string).or(from_marks).ok_or_else(|| {
+    let fails = args.values("fails");
+    let from_fails = (!fails.is_empty()).then(|| format!("it fails with \"{}\"", fails.join("\" or \"")));
+    let moment = args.value("moment").map(str::to_string).or(from_marks).or(from_fails).ok_or_else(|| {
         usage(
             "a lesson needs the moment it applies: --moment \"before …\"\n  \
                  --moment says when, in words (\"before pushing to main\"); \
@@ -28,6 +30,7 @@ pub fn learn(argv: &[String]) -> Result<String, Failure> {
         rule,
         moment,
         when: args.values("when"),
+        fails,
         everywhere: args.has("everywhere"),
         stop: args.has("stop"),
     };
@@ -35,12 +38,23 @@ pub fn learn(argv: &[String]) -> Result<String, Failure> {
     let whereabouts = if new.everywhere { String::new() } else { settle(&mut args, &mind, None)? };
     let lesson = mind.learn(sign(&args)?, new)?;
     let reach = if lesson.everywhere { "every project".to_string() } else { lesson.marks.project.clone() };
-    let marks = if lesson.when.is_empty() {
+    let marks = if lesson.when.is_empty() && !lesson.fails.is_empty() {
+        String::new()
+    } else if lesson.when.is_empty() {
         format!("the words of its moment ({})", lesson.moment)
     } else {
         lesson.when.iter().map(|w| format!("\"{w}\"")).collect::<Vec<_>>().join(" or ")
     };
     let does = if lesson.stop { "stops the act once" } else { "is told" };
+    let mut moments = Vec::new();
+    if !marks.is_empty() {
+        moments.push(format!("when what is about to be done has {marks}"));
+    }
+    if !lesson.fails.is_empty() {
+        let fails = lesson.fails.iter().map(|w| format!("\"{w}\"")).collect::<Vec<_>>().join(" or ");
+        moments.push(format!("after something fails with {fails}"));
+    }
+    let moments = moments.join(", and ");
     let often = match lesson.when.iter().find(|w| w.split_whitespace().count() == 1) {
         Some(word) => format!(
             "  \"{word}\": a mark of one word comes with every command that has it; \
@@ -48,10 +62,7 @@ pub fn learn(argv: &[String]) -> Result<String, Failure> {
         ),
         None => String::new(),
     };
-    Ok(format!(
-        "lesson:{} · in force in {reach} · {does} when what is about to be done has {marks}\n{often}{whereabouts}",
-        lesson.id
-    ))
+    Ok(format!("lesson:{} · in force in {reach} · {does} {moments}\n{often}{whereabouts}", lesson.id))
 }
 
 /// A lesson that applies to an act: by the words that mark its moment, or
@@ -327,4 +338,38 @@ pub fn show(argv: &[String]) -> Result<String, Failure> {
             })
         })?;
     Ok(text::whole(state, work, now))
+}
+
+/// `nahuali failing [--json]`: what keeps going wrong on this project.
+pub fn failing(argv: &[String]) -> Result<String, Failure> {
+    let args = parse(argv, &[], &["json"])?;
+    let [] = words(&args, "failing takes no words")?;
+    if crate::heard::off() {
+        return Err(Failure::Refused(
+            "failures are not listened to here: NAHUALI_FAILURES is off".to_string(),
+        ));
+    }
+    let mind = open(&args)?;
+    let project = env::project(args.value("project")).map_err(Failure::Usage)?;
+    let local = env::home(args.value("home")).map_err(Failure::Usage)?.join("local");
+    let known = crate::heard::known(&local, &project, Time::from_millis(env::now_ms()));
+    crate::uses::count("found", known.len());
+    if args.has("json") {
+        let known: Vec<_> = known
+            .iter()
+            .map(|k| {
+                let lessons = mind.state().about_failure(Scope::Project(&project), &k.sign);
+                json!({ "fails": k.sign, "agents": k.agents,
+                        "lessons": lessons.iter().map(|l| &l.id).collect::<Vec<_>>() })
+            })
+            .collect();
+        return Ok(format!("{}\n", json!({ "project": project, "failing": known })));
+    }
+    if known.is_empty() {
+        return Ok(format!(
+            "{project} · nothing has failed the same way for three agents in the last seven days\n"
+        ));
+    }
+    let head = format!("{project} · what keeps going wrong, in the last seven days\n\n");
+    Ok(head + &text::failing(mind.state(), Scope::Project(&project), &known) + "\n" + text::TEACH + "\n")
 }

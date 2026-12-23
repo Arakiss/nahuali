@@ -50,6 +50,8 @@ pub struct NewLesson {
     pub rule: String,
     pub moment: String,
     pub when: Vec<String>,
+    /// The failures it is about, each as a few words of what the error says.
+    pub fails: Vec<String>,
     pub everywhere: bool,
     pub stop: bool,
 }
@@ -103,6 +105,8 @@ pub enum Error {
     },
     /// A moment whose words mark nothing: the lesson would never be shown.
     MarksNothing(String),
+    /// Words of an error that many errors have.
+    MarksNoFailure(String),
 }
 
 impl fmt::Display for Error {
@@ -137,6 +141,10 @@ impl fmt::Display for Error {
                 write!(f, "`{given}` could be {what}:{}", could_be.join(&format!(" or {what}:")))
             }
             Self::Gone { what, name } => write!(f, "{what}:{name} is no longer kept"),
+            Self::MarksNoFailure(text) => write!(
+                f,
+                "`{text}` could be any error: give two words of it or more, as in --fails \"command not found: timeout\""
+            ),
             Self::MarksNothing(text) => {
                 write!(
                     f,
@@ -396,7 +404,15 @@ impl<J: Journal> Mind<J> {
                 return Err(Error::MarksNothing(entry.clone()));
             }
         }
-        if when.is_empty() && words::terms(&moment).is_empty() {
+        let fails: Vec<String> =
+            new.fails.iter().map(|f| said("words of an error", f, TITLE)).collect::<Result<_, _>>()?;
+        for entry in &fails {
+            // One word of an error is in many errors.
+            if words::terms(entry).len() < 2 {
+                return Err(Error::MarksNoFailure(entry.clone()));
+            }
+        }
+        if when.is_empty() && fails.is_empty() && words::terms(&moment).is_empty() {
             return Err(Error::MarksNothing(moment));
         }
         let id = id::ulid(sig.at_ms, sig.entropy);
@@ -405,8 +421,15 @@ impl<J: Journal> Mind<J> {
             .map(|len| id::short(&id, len))
             .find(|name| self.state.lesson(name).is_none())
             .expect("twelve characters of an id are not taken");
-        let learn =
-            Learn { lesson: name.clone(), rule, moment, when, everywhere: new.everywhere, stop: new.stop };
+        let learn = Learn {
+            lesson: name.clone(),
+            rule,
+            moment,
+            when,
+            fails,
+            everywhere: new.everywhere,
+            stop: new.stop,
+        };
         self.write(sig, What::Learn(learn))?;
         Ok(self.state.lesson(&name).expect("it was just written").clone())
     }

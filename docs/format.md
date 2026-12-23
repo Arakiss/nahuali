@@ -91,7 +91,7 @@ the session that is reading says `this session` instead, and in `status
 | `ask` | `ask`, `question`, and optionally `blocks`, `recommends`, `work`, `to` | Opens a question for a person: the one named in `to`, or else the person the asker works for. |
 | `answer` | `ask`, `text` | Closes the ask. It is now a decision. |
 | `withdraw` | `ask`, `why` | Closes the ask without an answer. |
-| `learn` | `lesson`, `rule`, `moment`, and optionally `when`, `everywhere`, `stop` | Records a lesson and the moment it applies. |
+| `learn` | `lesson`, `rule`, `moment`, and optionally `when`, `fails`, `everywhere`, `stop` | Records a lesson and the moment it applies. `fails` holds the words of an error it is about. |
 | `retire` | `lesson`, `why` | The lesson stopped being true. |
 | `note` | `note`, `text`, and optionally `tags`, `about` | Keeps something worth knowing. |
 | `forget` | `note`, `why` | The note went stale or was wrong. |

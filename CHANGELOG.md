@@ -6,6 +6,33 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+It learns from what goes wrong without anyone writing it down. Over 28 days
+of real work, 48% of the commands that failed did so in a way that had
+already stopped three other agents.
+
+**After upgrading**, run `nahuali setup --hooks` again: there is a new hook.
+
+### Added
+
+- **failures:** in Claude Code, what fails the same way for three agents, or
+  on three projects, is said to every agent that starts there, those within a
+  session too, and once to one it has just happened to. One line of the error
+  is kept, without names, paths, numbers or quotes, on this machine only.
+  `NAHUALI_FAILURES=off` stops it
+- **learn:** `--fails "WORDS OF THE ERROR"` tells a lesson right after that
+  failure
+- **failing:** a verb that lists what keeps going wrong, with the lessons
+  there are about it
+
+### Changed
+
+- **hooks:** the start of a session waits for the memory to wake. One start
+  in eight got only a line that it was asleep
+- **hooks:** after a conversation is compacted, an agent is given back whole
+  what it had written on its cards, and lessons can be told to it again
+- **hooks:** a lesson is told once to each agent. One started within a session
+  was not told what the main one had been
+
 ## [0.4.0] - 2026-12-23
 
 Recall answers a question. Agents ask in sentences, and until now recall

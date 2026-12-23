@@ -286,11 +286,6 @@ fn waking() -> io::Error {
     io::Error::new(io::ErrorKind::WouldBlock, "the keeper is starting")
 }
 
-/// Whether a call gave up because the keeper was starting.
-pub fn is_waking(error: &io::Error) -> bool {
-    error.kind() == io::ErrorKind::WouldBlock
-}
-
 impl Journal for Remote {
     fn read(&self) -> io::Result<Vec<String>> {
         if !self.exists() {

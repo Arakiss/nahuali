@@ -183,7 +183,7 @@ fn tool(home: &Path, user: &Path, target: &crate::setup::Target) -> Option<Line>
             "its hooks call another copy of nahuali than this one: `nahuali setup --hooks` points them here",
         ));
     }
-    if calls.len() < 3 {
+    if calls.len() < if name == "claude-code" { 4 } else { 3 } {
         return Some(look(
             name,
             "has some of the hooks and not all: `nahuali setup --hooks` puts in the rest",

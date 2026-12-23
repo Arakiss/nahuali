@@ -160,6 +160,9 @@ pub struct Learn {
     /// is a few words that must all be there: "worktree add".
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub when: Vec<String>,
+    /// The failures it is about, each as a few words of what the error says.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fails: Vec<String>,
     /// It applies to every project, not only the one it was learned in.
     #[serde(default, skip_serializing_if = "is_false")]
     pub everywhere: bool,

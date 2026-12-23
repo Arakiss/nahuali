@@ -14,11 +14,13 @@
 //! - [`state`]: the fold, and what can be read from it.
 //! - [`journal`]: where lines are kept.
 //! - [`words`]: how a lesson's moment is recognised in what is about to be done.
+//! - [`fails`]: what a failure says, without what is only of that one time.
 //! - [`shell`]: a command line read as the commands it is.
 //! - [`rank`]: which of the things held answer a question, best first.
 //! - [`mind`]: the verbs.
 
 pub mod event;
+pub mod fails;
 pub mod id;
 pub mod journal;
 pub mod mind;
