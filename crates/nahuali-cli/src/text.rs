@@ -503,10 +503,12 @@ pub const TEACH: &str = "Whoever finds what avoids one of them leaves it to the 
      nahuali learn \"WHAT TO DO INSTEAD\" --fails \"WORDS OF THE ERROR\"";
 
 /// What keeps going wrong, each with the lessons there are about it.
-pub fn failing(state: &State, scope: Scope<'_>, known: &[crate::heard::Known]) -> String {
+pub fn failing(state: &State, scope: Scope<'_>, known: &[crate::heard::Known], whose: bool) -> String {
     let mut out = String::new();
     for one in known {
-        out.push_str(&format!("  {:>3} agents  {}\n", one.agents, one.sign));
+        let tools = one.tools.iter().map(String::as_str).collect::<Vec<_>>().join(", ");
+        let of = if whose { format!(" of {tools}") } else { String::new() };
+        out.push_str(&format!("  {:>3} agents{of}  {}\n", one.agents, one.sign));
         for lesson in state.about_failure(scope, &one.sign).into_iter().take(2) {
             out.push_str(&format!("              lesson:{}  {}\n", lesson.id, start(&lesson.rule, SHOWN)));
         }

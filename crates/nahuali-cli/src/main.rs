@@ -83,8 +83,8 @@ learn \"RULE\"
   --everywhere                it applies to every project
   --stop                      serious enough to stop the command once, not only to be told
   nahuali lessons             every lesson in force here (--told: the one told most often first)
-  nahuali failing             what keeps going wrong here these days, heard from Claude Code's own
-                              record (--json). Kept on this machine only; NAHUALI_FAILURES=off stops it
+  nahuali failing             what keeps going wrong here these days, heard from the records
+                              of Claude Code and Codex (--json). Kept on this machine only; NAHUALI_FAILURES=off stops it
   nahuali retire LESSON \"WHY\" it stopped being true
 
 note \"TEXT\"

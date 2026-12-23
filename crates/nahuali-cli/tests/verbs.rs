@@ -1973,7 +1973,7 @@ fn what_keeps_failing_is_learned_without_anyone_writing_it_down() {
     assert!(learned.contains("is told after something fails with"), "{learned}");
     let failing = desk.run(&["failing"]).ok();
     assert!(
-        failing.contains("4 agents") && failing.contains("Name the worktree after the branch"),
+        failing.contains("4 agents of claude-code") && failing.contains("Name the worktree after the branch"),
         "{failing}"
     );
     record_failure(&record("s5"), "t1", "fatal: '/w/s5' already exists");
