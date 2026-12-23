@@ -44,6 +44,8 @@ nahuali: a working memory for a person and their agents
   nahuali recall \"ABOUT\"      what is known about something; may be nothing
   nahuali where               where the memory lives, which project this is, who you are
   nahuali doctor              whether every part is right, and what to do about the ones that are not
+  nahuali compact             write the memory again without what it no longer needs, and without the
+                              commands that showings held before 0.2.0
   nahuali export              every event as one line of JSON, to read or keep without nahuali
 
 status
@@ -145,6 +147,12 @@ fn usage(text: impl Into<String>) -> Failure {
     Failure::Usage(text.into())
 }
 
+/// Say the answer. Whoever reads it may have read enough and left, as
+/// `head` does: that is no failure.
+fn say(text: &str) {
+    let _ = std::io::Write::write_all(&mut std::io::stdout(), text.as_bytes());
+}
+
 fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let started = Instant::now();
@@ -152,7 +160,7 @@ fn main() -> ExitCode {
     let took = started.elapsed();
     let code = match &result {
         Ok(out) => {
-            print!("{out}");
+            say(out);
             ExitCode::SUCCESS
         }
         Err(Failure::Usage(text)) => {
@@ -164,7 +172,7 @@ fn main() -> ExitCode {
             ExitCode::from(1)
         }
         Err(Failure::Told(text)) => {
-            print!("{text}");
+            say(text);
             ExitCode::from(1)
         }
     };
@@ -267,6 +275,7 @@ fn verb(name: &str) -> Option<Verb> {
         "usage" => uses::report,
         "serve" => serve,
         "stop" => stop,
+        "compact" => compact,
         _ => return None,
     })
 }
@@ -474,6 +483,50 @@ fn serve(argv: &[String]) -> Result<String, Failure> {
     let home = env::home(args.value("home")).map_err(Failure::Usage)?;
     keeper::serve(&home, args.has("stay")).map_err(Failure::Refused)?;
     Ok(String::new())
+}
+
+/// Everything in a directory, in megabytes.
+pub(crate) fn megabytes(dir: &std::path::Path) -> u64 {
+    fn bytes(dir: &std::path::Path) -> u64 {
+        let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+        entries
+            .map(|e| match e.metadata() {
+                Ok(m) if m.is_dir() => bytes(&e.path()),
+                Ok(m) => m.len(),
+                Err(_) => 0,
+            })
+            .sum()
+    }
+    bytes(dir) / 1_000_000
+}
+
+/// Write the memory again without what it no longer needs.
+fn compact(argv: &[String]) -> Result<String, Failure> {
+    let args = parse(argv, &[], &[])?;
+    let [] = words(&args, "compact takes no words")?;
+    let home = env::home(args.value("home")).map_err(Failure::Usage)?;
+    if !Remote::at(&home).exists() {
+        return Ok("nothing written yet\n".to_string());
+    }
+    if team::Server::read(&home).is_some() {
+        return Err(Failure::Usage(
+            "this memory is on the team's server: what is here is only its index".to_string(),
+        ));
+    }
+    let db = home.join("db");
+    let before = megabytes(&db);
+    Remote::at(&home).stop();
+    let done = keeper::compact(&home)
+        .map_err(|why| Failure::Refused(format!("the memory was not compacted: {why}")))?;
+    let commands = match done.commands {
+        0 => String::new(),
+        n => format!(" · {n} no longer hold the start of a command"),
+    };
+    Ok(format!(
+        "{} events, every one checked{commands} · from {before} MB to {} MB\n",
+        done.events,
+        megabytes(&db)
+    ))
 }
 
 /// Tell the keeper of a memory to leave. The next command starts another.

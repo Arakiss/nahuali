@@ -1621,3 +1621,117 @@ fn what_doctor_finds_to_look_at_is_not_counted_as_a_failure() {
     assert_eq!(row.split_whitespace().take(4).collect::<Vec<_>>(), ["doctor", "2", "0", "2"], "{report}");
     assert!(!report.contains(" told ×"), "not among what failed: {report}");
 }
+
+#[test]
+fn a_command_with_another_temporary_directory_finds_the_same_keeper() {
+    let desk = Desk::new("tmpdir");
+    let other = desk.root.join("elsewhere");
+    std::fs::create_dir_all(&other).unwrap();
+    desk.run(&["update", "importer", "--line", "ready"]).ok();
+    let from_elsewhere = |args: &[&str]| {
+        let mut c = desk.command(&desk.root.join("work"));
+        c.env("TMPDIR", &other).env("NAHUALI_PROJECT", "atlas").env("NAHUALI_ACTOR", "builder").args(args);
+        Said::of(c.output().unwrap()).ok()
+    };
+    assert!(from_elsewhere(&["status"]).contains("importer  moving · ready"));
+    from_elsewhere(&["update", "exporter", "--line", "written from there"]);
+    assert!(desk.run(&["status"]).ok().contains("written from there"), "it is one memory");
+}
+
+#[test]
+fn a_memory_with_a_very_long_path_is_kept_too() {
+    let desk = Desk::new("long");
+    let home = desk.root.join("a-directory-with-a-long-name-".repeat(5));
+    let at = |args: &[&str]| {
+        let mut c = desk.command(&desk.root.join("work"));
+        c.env("NAHUALI_HOME", &home)
+            .env("NAHUALI_PROJECT", "atlas")
+            .env("NAHUALI_ACTOR", "builder")
+            .args(args);
+        Said::of(c.output().unwrap()).ok()
+    };
+    at(&["update", "importer", "--line", "ready"]);
+    assert!(at(&["status"]).contains("importer  moving · ready"));
+    assert_eq!(at(&["stop"]), "the keeper left\n");
+}
+
+/// Everything in a directory, in bytes.
+fn weight(dir: &Path) -> u64 {
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| if e.path().is_dir() { weight(&e.path()) } else { e.metadata().map_or(0, |m| m.len()) })
+        .sum()
+}
+
+#[test]
+fn the_database_does_not_grow_because_the_keeper_comes_and_goes() {
+    let desk = Desk::new("grows");
+    for i in 0..30 {
+        desk.run(&["note", &format!("Note number {i} about the importer and its many columns")]).ok();
+    }
+    desk.run(&["stop"]).ok();
+    let once = weight(&desk.home().join("db"));
+    for _ in 0..6 {
+        assert!(desk.run(&["recall", "importer"]).ok().contains("the importer and its many columns"));
+        desk.run(&["stop"]).ok();
+    }
+    let later = weight(&desk.home().join("db"));
+    assert!(later < once + once / 4, "from {once} to {later} bytes with nothing written");
+}
+
+#[test]
+fn whoever_reads_the_answer_may_leave_before_the_end() {
+    let desk = Desk::new("pipe");
+    desk.run(&["update", "importer", "--line", "ready"]).ok();
+    let mut c = desk.command(&desk.root.join("work"));
+    let mut child = c
+        .env("NAHUALI_PROJECT", "atlas")
+        .args(["status"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let said = child.wait_with_output().unwrap();
+    assert!(!String::from_utf8_lossy(&said.stderr).contains("panicked"), "{said:?}");
+}
+
+#[test]
+fn compacting_loses_nothing_but_the_commands_old_showings_held() {
+    let desk = Desk::new("compact");
+    let lesson = desk.run(&["learn", "Back up", "--moment", "migrating", "--when", "migrate up"]).ok();
+    let id = lesson.split(['_', ':', ' ']).nth(1).unwrap().to_string();
+    desk.run(&["update", "importer", "--line", "ready", "--verified", "cargo test"]).ok();
+    desk.before("s1", "./migrate up");
+    // What 0.1.1 wrote: brought in from a log, it loses the command at once.
+    let old = desk
+        .run(&["export"])
+        .ok()
+        .lines()
+        .last()
+        .unwrap()
+        .replace(r#""doing":"""#, r#""doing":"psql hunter2""#);
+    let mut renamed: serde_json::Value = serde_json::from_str(&old).unwrap();
+    let as_new = renamed["id"].as_str().unwrap().chars().take(25).collect::<String>() + "Z";
+    renamed["id"] = as_new.into();
+    std::fs::create_dir_all(desk.home().join("log")).unwrap();
+    std::fs::write(desk.home().join("log").join("old.jsonl"), format!("{renamed}\n")).unwrap();
+    desk.run(&["stop"]).ok();
+
+    let before = desk.run(&["export"]).ok();
+    assert_eq!(before.lines().count(), 4, "{before}");
+    assert!(!before.contains("hunter2"), "{before}");
+    let said = desk.run(&["compact"]).ok();
+    assert!(said.starts_with("4 events, every one checked · from "), "{said}");
+    assert_eq!(desk.run(&["export"]).ok(), before, "every event, in its order, as it was");
+    assert!(desk.run(&["lessons"]).ok().contains(&id));
+    assert!(desk.run(&["recall", "ready"]).ok().contains("importer"), "and it can be searched");
+    assert!(!desk.home().join("db.before").exists() && !desk.home().join("db.new").exists());
+
+    // Cut short between its last two steps, nothing is lost either.
+    desk.run(&["stop"]).ok();
+    std::fs::rename(desk.home().join("db"), desk.home().join("db.before")).unwrap();
+    assert_eq!(desk.run(&["export"]).ok(), before);
+}

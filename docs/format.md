@@ -22,13 +22,23 @@ has the database open, the keeper, and every command talks to it.
 
 - The first command that needs the memory starts a keeper. Nothing is
   installed, nothing asks for a password, and there is no service to manage.
-- Commands reach it over a socket that only your user can open.
+- Commands reach it over a socket that only your user can open:
+  `<home>/local/keeper.sock`, so whoever finds the memory finds its keeper.
+  A path longer than 100 bytes is too long for a socket: then it is in
+  `/tmp/nahuali-<uid>`, a directory that has to be only yours.
 - It leaves by itself after ten minutes of silence, and the next command
   starts another. `nahuali stop` makes it leave now.
 - Opening the database is what makes it the only one: a second keeper for
   the same memory is refused.
 - A keeper started by an older build steps aside when a newer command
   speaks to it.
+- Before it leaves it closes the database, which sorts into its files what
+  was only in its log. A keeper that is starting waits for that.
+
+`nahuali compact` writes the whole memory again in a new database, checks
+that every event is in it, and only then puts it in the place of the old
+one. What was overwritten stays behind, and so do the commands that
+showings held before 0.2.0. Each machine compacts its own.
 
 The database is SurrealDB, embedded in the `nahuali` program itself. The
 same code can speak to a SurrealDB server instead, which is how a team or a
@@ -145,15 +155,18 @@ per session; the second time it goes through. Every showing is an event,
 so a lesson knows how often it was shown and how often it stopped an act.
 The event holds the marks that brought the lesson and nothing else of the
 command: a command can carry a password, and events are kept and go to
-other machines. Until 0.2.0 it held its first 280 characters.
+other machines. Until 0.2.0 it held its first 280 characters: a line that
+still brings them is kept without them, and `nahuali compact` takes them
+out of what was kept before.
 
 ## What can be searched
 
 The table `thing` holds one record for each card, open ask, decision,
 lesson in force and note, as they stand now, with a full-text index over
 their words (lower case, accents folded, English roots, ranked by BM25).
-It is derived from the events and rebuilt when a keeper starts, so it can
-never disagree with them for longer than one write.
+It is derived from the events: a keeper that starts compares it with them
+and writes only what differs, so it can never disagree with them for longer
+than one write.
 
 `recall` returns the things that hold every word asked for, as far as the
 asker's reach goes: its own project and what is meant for every project,

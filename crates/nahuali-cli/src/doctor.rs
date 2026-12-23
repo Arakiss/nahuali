@@ -85,6 +85,21 @@ fn keeper(home: &Path, health: &Result<Value, String>) -> Line {
                 log.display()
             ),
         ),
+        Ok(health) if health["commands"].as_u64().unwrap_or(0) > 0 => look(
+            "keeper",
+            format!(
+                "answering, but {} old events hold the start of a command, which can carry a password: \
+                 `nahuali compact` takes it out",
+                health["commands"]
+            ),
+        ),
+        Ok(_) if crate::megabytes(&home.join("db")) > 300 => look(
+            "keeper",
+            format!(
+                "answering, but the database takes {} MB: `nahuali compact` writes it again",
+                crate::megabytes(&home.join("db"))
+            ),
+        ),
         Ok(health) => {
             fine("keeper", format!("answering · started {}", ago(health["up"].as_u64().unwrap_or(0))))
         }

@@ -8,6 +8,7 @@
 //! installed and nothing asks for a password.
 
 use std::io::{self, BufRead, BufReader, Write};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -24,17 +25,58 @@ const STEP: Duration = Duration::from_millis(50);
 /// Steps between two starts of a keeper by one command.
 const RESTART: u32 = 10;
 
-/// Where the keeper of a memory listens. Socket paths are short by law, so
-/// it is not inside the memory: it is named after it, in the user's own
-/// temporary directory.
+/// The longest path a socket can have everywhere, with room for its end.
+const LONGEST: usize = 100;
+
+/// Where the keeper of a memory listens: beside the memory, so that every
+/// command that finds one finds the other. Socket paths are short by law: a
+/// memory whose own path is long has it in a directory of this user in
+/// `/tmp`. Never in `TMPDIR`: two commands with a different one would not
+/// meet, and the second could not open the database either.
 pub fn socket(home: &Path) -> PathBuf {
     let full = home.canonicalize().unwrap_or_else(|_| home.to_path_buf());
+    let beside = full.join("local").join("keeper.sock");
+    if beside.as_os_str().len() <= LONGEST {
+        return beside;
+    }
+    apart(&full).join(format!("{}.sock", named_after(&full)))
+}
+
+/// The directory in `/tmp` for the sockets of whoever owns this memory.
+fn apart(home: &Path) -> PathBuf {
+    let owner = std::fs::metadata(home).map(|m| m.uid()).unwrap_or(0);
+    PathBuf::from(format!("/tmp/nahuali-{owner}"))
+}
+
+/// Make the place of a socket ready, for its keeper. A directory in `/tmp`
+/// can be anyone's: one that is not this user's alone is refused.
+pub fn ready_socket(home: &Path) -> io::Result<PathBuf> {
+    let socket = socket(home);
+    let dir = socket.parent().expect("a socket is in a directory");
+    if dir.starts_with("/tmp") && !dir.starts_with(home) {
+        let _ = std::fs::DirBuilder::new().mode(0o700).create(dir);
+        let made = std::fs::symlink_metadata(dir)?;
+        if !made.is_dir() || made.uid() != std::fs::metadata(home)?.uid() || made.mode() & 0o077 != 0 {
+            return Err(io::Error::other(format!("{} is not only this user's", dir.display())));
+        }
+    }
+    let _ = std::fs::remove_file(&socket);
+    Ok(socket)
+}
+
+/// Where a keeper from before 0.3.0 listens.
+fn old_socket(home: &Path) -> PathBuf {
+    let full = home.canonicalize().unwrap_or_else(|_| home.to_path_buf());
+    std::env::temp_dir().join(format!("nahuali-{}.sock", named_after(&full)))
+}
+
+fn named_after(full: &Path) -> String {
     // FNV-1a: the same in every build, which a keeper and a newer command need.
     let hash = full
         .to_string_lossy()
         .bytes()
         .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
-    std::env::temp_dir().join(format!("nahuali-{hash:016x}.sock"))
+    format!("{hash:016x}")
 }
 
 /// Whether this process had to start a keeper: the first command after a
@@ -56,11 +98,13 @@ pub struct Remote {
     home: PathBuf,
     patience: Duration,
     hasty: bool,
+    /// Read only the showings of this session: `Some("")` is none of them.
+    shown_in: Option<String>,
 }
 
 impl Remote {
     pub fn at(home: impl Into<PathBuf>) -> Self {
-        Self { home: home.into(), patience: PATIENCE, hasty: false }
+        Self { home: home.into(), patience: PATIENCE, hasty: false, shown_in: None }
     }
 
     /// Never wait for a keeper to start: when none answers, start one and
@@ -68,6 +112,12 @@ impl Remote {
     /// runs before what an agent does and must not hold it up.
     pub fn hasty(mut self) -> Self {
         self.hasty = true;
+        self
+    }
+
+    /// Leave out the lessons shown in any other session than this one.
+    pub fn shown_in(mut self, session: Option<&str>) -> Self {
+        self.shown_in = Some(session.unwrap_or_default().to_string());
         self
     }
 
@@ -129,6 +179,7 @@ impl Remote {
     pub fn exists(&self) -> bool {
         // A memory kept on a team's server exists even before this machine wrote to it.
         self.home.join("db").exists()
+            || self.home.join(crate::keeper::BEFORE).exists()
             || self.home.join("log").exists()
             || self.home.join("local").join("server.json").exists()
     }
@@ -153,7 +204,10 @@ impl Remote {
     }
 
     fn once(&self, request: &Value) -> io::Result<Value> {
-        let mut stream = UnixStream::connect(socket(&self.home))?;
+        // A keeper from before 0.3.0 listens elsewhere. Spoken to, it sees a
+        // newer build and steps aside, as any older keeper does.
+        let mut stream = UnixStream::connect(socket(&self.home))
+            .or_else(|e| UnixStream::connect(old_socket(&self.home)).map_err(|_| e))?;
         stream.set_read_timeout(Some(self.patience))?;
         stream.write_all(format!("{request}\n").as_bytes())?;
         let mut line = String::new();
@@ -197,10 +251,32 @@ impl Remote {
             }
             std::thread::sleep(STEP);
         }
-        Err(io::Error::other(format!(
-            "no keeper answered for this memory; what it said is in {}",
-            self.home.join("local").join("keeper.log").display()
-        )))
+        let log = self.home.join("local").join("keeper.log");
+        // A keeper from before 0.3.0 started with another TMPDIR has the
+        // memory and cannot be spoken to.
+        Err(io::Error::other(match self.holder() {
+            Some(pid) if !pid.is_empty() => format!(
+                "process {pid} has this memory open and does not answer here. If it is a nahuali from before \
+                 an upgrade, `kill {pid}` ends it, and it would leave by itself after ten quiet minutes; what \
+                 was said is in {}",
+                log.display()
+            ),
+            _ => format!("no keeper answered for this memory; what it said is in {}", log.display()),
+        }))
+    }
+
+    /// The process that has the database open, as the database says it: its
+    /// number, or nothing when it does not say. None when nobody has it.
+    pub fn holder(&self) -> Option<String> {
+        let path = self.home.join("db").join("LOCK");
+        std::fs::File::open(&path).ok()?.try_lock().err()?;
+        let pid = std::fs::read_to_string(&path).unwrap_or_default().trim().to_string();
+        Some(if pid.bytes().all(|b| b.is_ascii_digit()) { pid } else { String::new() })
+    }
+
+    /// Whether a keeper answers for this memory now.
+    pub fn answers(&self) -> bool {
+        UnixStream::connect(socket(&self.home)).is_ok()
     }
 
     /// Tell the keeper to leave, if there is one, and wait until it has.
@@ -212,7 +288,9 @@ impl Remote {
             return false;
         }
         let deadline = Instant::now() + self.patience;
-        while UnixStream::connect(socket(&self.home)).is_ok() && Instant::now() < deadline {
+        // It has left when the database is closed, not when it stops
+        // answering: whoever copies or moves the memory next needs it whole.
+        while (self.answers() || self.holder().is_some()) && Instant::now() < deadline {
             std::thread::sleep(STEP);
         }
         true
@@ -234,7 +312,9 @@ impl Journal for Remote {
         if !self.exists() {
             return Ok(Vec::new());
         }
-        let answer = self.call("read", json!({}))?;
+        // What was shown to other sessions is most of a memory, and nothing
+        // to a hook.
+        let answer = self.call("read", json!({ "shown_in": self.shown_in }))?;
         let lines = answer["lines"].as_array().ok_or_else(|| io::Error::other("the keeper sent no lines"))?;
         Ok(lines.iter().filter_map(|l| l.as_str().map(str::to_string)).collect())
     }

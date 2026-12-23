@@ -12,8 +12,13 @@
 //! each thing also carries a vector, so what is said in other words can be
 //! found too. `vector` remembers the vectors already computed, by the text
 //! they are of, so a keeper that starts again computes only what is new.
+//!
+//! A keeper closes the database before it leaves. The database writes first
+//! to a log, and sorts it into its files when it is closed; a process that
+//! just ends leaves the whole log for the next one to read.
 
-use std::collections::HashMap;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashMap};
 use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::sync::Arc;
@@ -54,8 +59,19 @@ DEFINE INDEX IF NOT EXISTS thing_key ON thing FIELDS key;
 DEFINE INDEX IF NOT EXISTS thing_text ON thing FIELDS text FULLTEXT ANALYZER words BM25;
 DEFINE TABLE IF NOT EXISTS vector SCHEMALESS;
 DEFINE INDEX IF NOT EXISTS vector_of ON vector FIELDS of;
-DELETE thing;
 ";
+
+/// How `thing` is made. A keeper that finds an index made another way makes
+/// it again; with the same one, it writes only what changed since.
+const INDEX: u64 = 1;
+
+/// The database being written while a memory is compacted, and the one it
+/// takes the place of.
+const FRESH: &str = "db.new";
+pub const BEFORE: &str = "db.before";
+
+/// How long a keeper waits for one that is leaving to close the database.
+const CLOSING: Duration = Duration::from_secs(15);
 
 /// What the keeper knows beyond the database: the events in memory, and
 /// which things it has indexed and in what shape.
@@ -67,6 +83,33 @@ struct Held {
     vectors: HashMap<u64, Vec<f32>>,
     /// How many lines the events' database held at the last look.
     seen: usize,
+    /// Every line by the id of its event, as the database gives them, when
+    /// this machine's is the one that holds them. With each, the session it
+    /// is a showing in, if it is one.
+    lines: BTreeMap<String, (Option<String>, String)>,
+}
+
+/// The session of a line that says lessons were shown. None for any other.
+fn shown_in(line: &str) -> Option<String> {
+    if !line.contains("\"shown\"") {
+        return None;
+    }
+    match Event::read(line) {
+        Line::Event(event) => match event.what {
+            What::Shown(shown) => Some(shown.session.unwrap_or_default()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn by_event(lines: Vec<String>) -> BTreeMap<String, (Option<String>, String)> {
+    lines.into_iter().filter_map(|line| Some((id_of(&line)?, (shown_in(&line), line)))).collect()
+}
+
+/// Whether an event still holds the start of a command.
+fn holds_command(event: &Event) -> bool {
+    matches!(&event.what, What::Shown(shown) if !shown.doing.is_empty())
 }
 
 fn read_events(lines: &[String]) -> Vec<Event> {
@@ -158,6 +201,68 @@ fn id_of(line: &str) -> Option<String> {
     }
 }
 
+/// A line that says lessons were shown, without what the command said. Until
+/// 0.2.0 such a line held the start of it, and a command can carry a
+/// password. An older command, another machine or an export may still bring
+/// one. Every other line is as it was.
+fn without_command(line: &str) -> Cow<'_, str> {
+    if !line.contains("\"doing\"") {
+        return Cow::Borrowed(line);
+    }
+    let Ok(mut value) = serde_json::from_str::<Value>(line) else { return Cow::Borrowed(line) };
+    match value.pointer_mut("/what/shown/doing") {
+        Some(doing) if doing.as_str().is_some_and(|said| !said.is_empty()) => {
+            *doing = json!("");
+            Cow::Owned(value.to_string())
+        }
+        _ => Cow::Borrowed(line),
+    }
+}
+
+/// Write events where they are kept, all of them or none. Returns how many
+/// were new: one that is there already stays as it is.
+async fn put(to: &Surreal<Any>, member: Option<&str>, lines: &[(Event, String)]) -> Result<usize, String> {
+    let rows: Vec<Value> = lines
+        .iter()
+        .map(|(event, line)| {
+            // Whose it is: what the line says, or whoever brings in a line
+            // from before people were told apart.
+            let person = event.person.as_deref().or(member).unwrap_or_default();
+            json!({
+                "id": event.id, "at": event.at.rfc3339(), "project": event.project, "by": event.by.name(),
+                "person": person, "mine": event.mine, "said": event.by.is_person(),
+                "verified": event.sure.is_verified(), "private": event.private, "kind": kind(&event.what),
+                "line": line,
+            })
+        })
+        .collect();
+    let mut answer = to
+        .query(
+            "INSERT IGNORE INTO event (SELECT id, <datetime> at AS at, project, by, person, mine, \
+             said AS said_by_person, verified, private, kind, line FROM $rows) RETURN VALUE id",
+        )
+        .bind(("rows", rows))
+        .await
+        .map_err(text)?;
+    let kept: Vec<Value> = answer.take(0).map_err(text)?;
+    Ok(kept.len())
+}
+
+fn kind(what: &What) -> &'static str {
+    match what {
+        What::Work(_) => "work",
+        What::Ask(_) => "ask",
+        What::Answer(_) => "answer",
+        What::Withdraw(_) => "withdraw",
+        What::Learn(_) => "learn",
+        What::Retire(_) => "retire",
+        What::Note(_) => "note",
+        What::Forget(_) => "forget",
+        What::Shown(_) => "shown",
+        What::Unknown => "unknown",
+    }
+}
+
 fn text(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
@@ -165,47 +270,19 @@ fn text(e: impl std::fmt::Display) -> String {
 impl Keeper {
     /// Keep one event. Keeping it twice changes nothing.
     async fn keep(&self, line: &str) -> Result<bool, String> {
+        let line = without_command(line);
+        let line = line.as_ref();
         let Line::Event(event) = Event::read(line) else {
             return Err("that is not a line of a Nahuali log".to_string());
         };
-        let kind = match &event.what {
-            What::Work(_) => "work",
-            What::Ask(_) => "ask",
-            What::Answer(_) => "answer",
-            What::Withdraw(_) => "withdraw",
-            What::Learn(_) => "learn",
-            What::Retire(_) => "retire",
-            What::Note(_) => "note",
-            What::Forget(_) => "forget",
-            What::Shown(_) => "shown",
-            What::Unknown => "unknown",
-        };
         let mut held = self.held.lock().await;
-        // Whose it is: what the line says, or whoever brings in a line
-        // from before people were told apart.
-        let person = event.person.clone().or_else(|| self.member.clone()).unwrap_or_default();
-        let mut answer = self
-            .events
-            .query(
-                "INSERT IGNORE INTO event { id: $id, at: <datetime> $at, project: $project, by: $by, \
-                 person: $person, mine: $mine, said_by_person: $said, verified: $verified, private: $private, \
-                 kind: $kind, line: $line } RETURN VALUE id",
-            )
-            .bind(("id", event.id.clone()))
-            .bind(("at", event.at.rfc3339()))
-            .bind(("project", event.project.clone()))
-            .bind(("by", event.by.name().to_string()))
-            .bind(("person", person))
-            .bind(("mine", event.mine))
-            .bind(("said", event.by.is_person()))
-            .bind(("verified", event.sure.is_verified()))
-            .bind(("private", event.private))
-            .bind(("kind", kind))
-            .bind(("line", line.to_string()))
-            .await
-            .map_err(text)?;
-        let kept: Vec<Value> = answer.take(0).map_err(text)?;
-        if kept.is_empty() {
+        let kept = put(
+            &self.events,
+            self.member.as_deref(),
+            std::slice::from_ref(&((*event).clone(), line.to_string())),
+        )
+        .await?;
+        if kept == 0 {
             // Already there, or the server would not have it.
             let mut there = self
                 .events
@@ -230,7 +307,15 @@ impl Keeper {
             return Ok(false);
         }
         held.seen += 1;
+        if self.member.is_none() {
+            held.lines.insert(event.id.clone(), (shown_in(line), line.to_string()));
+        }
+        // A showing changes nothing that can be searched for.
+        let shows = matches!(event.what, What::Shown(_));
         held.events.push(*event);
+        if shows {
+            return Ok(true);
+        }
         self.index(&mut held).await?;
         Ok(true)
     }
@@ -263,23 +348,23 @@ impl Keeper {
             if held.indexed.get(&thing.key) == Some(&shape) {
                 continue;
             }
-            changed.push((thing, words, vector));
+            changed.push((thing, words, vector, shape));
         }
-        // A query is a transaction of its own, and a keeper that starts
-        // writes every thing again: one at a time that was nearly all of
-        // the seconds a keeper took to start.
+        // A query is a transaction of its own: one thing at a time, making
+        // the index again would take seconds.
         for handful in changed.chunks(INDEXED_AT_ONCE) {
             let mut query = String::from("BEGIN TRANSACTION;");
-            for (i, (_, _, vector)) in handful.iter().enumerate() {
+            for (i, (_, _, vector, _)) in handful.iter().enumerate() {
                 query.push_str(&format!(
                     "DELETE thing WHERE key = $key{i}; \
                      CREATE thing CONTENT {{ key: $key{i}, kind: $kind{i}, text: $text{i}, project: $project{i}, \
-                     private: $private{i}, everywhere: $everywhere{i}, at: <datetime> $at{i}, vec: {vector} }};"
+                     private: $private{i}, everywhere: $everywhere{i}, at: <datetime> $at{i}, \
+                     shape: $shape{i}, vec: {vector} }};"
                 ));
             }
             query.push_str("COMMIT TRANSACTION;");
             let mut query = self.db.query(query);
-            for (i, (thing, words, _)) in handful.iter().enumerate() {
+            for (i, (thing, words, _, shape)) in handful.iter().enumerate() {
                 query = query
                     .bind((format!("key{i}"), thing.key.clone()))
                     .bind((format!("kind{i}"), thing.kind))
@@ -287,7 +372,8 @@ impl Keeper {
                     .bind((format!("project{i}"), thing.marks.project.clone()))
                     .bind((format!("private{i}"), thing.marks.private))
                     .bind((format!("everywhere{i}"), thing.everywhere))
-                    .bind((format!("at{i}"), thing.marks.at.rfc3339()));
+                    .bind((format!("at{i}"), thing.marks.at.rfc3339()))
+                    .bind((format!("shape{i}"), shape.to_string()));
             }
             query.await.map_err(text)?.check().map_err(text)?;
         }
@@ -414,6 +500,52 @@ impl Keeper {
                 }
             })
             .collect())
+    }
+
+    /// The index as it was left, so that only what changed is written.
+    async fn left(&self) -> Result<HashMap<String, u64>, String> {
+        let mut answer = self.db.query("SELECT VALUE made FROM meta:index").await.map_err(text)?;
+        let made: Vec<u64> = answer.take(0).unwrap_or_default();
+        if made != [INDEX] {
+            self.db
+                .query("DELETE thing; UPSERT meta:index SET made = $made;")
+                .bind(("made", INDEX))
+                .await
+                .map_err(text)?
+                .check()
+                .map_err(text)?;
+            return Ok(HashMap::new());
+        }
+        let mut answer = self.db.query("SELECT key, shape FROM thing").await.map_err(text)?;
+        let rows: Vec<Value> = answer.take(0).map_err(text)?;
+        Ok(rows
+            .iter()
+            .filter_map(|row| {
+                // One without a shape was written by an older keeper: it is
+                // known, so that it can go, and like nothing, so that it is written again.
+                let shape = row["shape"].as_str().and_then(|s| s.parse().ok()).unwrap_or(0);
+                Some((row["key"].as_str()?.to_string(), shape))
+            })
+            .collect())
+    }
+
+    /// The lines a command asks for: all, or all but what was shown in
+    /// another session than its own.
+    async fn read(&self, request: &Value) -> Result<Vec<String>, String> {
+        let wanted = |session: &Option<String>| match (request["shown_in"].as_str(), session) {
+            (Some(mine), Some(theirs)) => !mine.is_empty() && mine == theirs,
+            _ => true,
+        };
+        if self.member.is_none() {
+            let held = self.held.lock().await;
+            return Ok(held
+                .lines
+                .values()
+                .filter(|(s, _)| wanted(s))
+                .map(|(_, line)| line.clone())
+                .collect());
+        }
+        Ok(self.lines().await?.into_iter().filter(|line| wanted(&shown_in(line))).collect())
     }
 
     /// Every event held, by its id.
@@ -570,7 +702,7 @@ impl Keeper {
             return json!({ "ok": false, "stale": true });
         }
         let done = match request["op"].as_str() {
-            Some("read") => self.lines().await.map(|lines| json!({ "ok": true, "lines": lines })),
+            Some("read") => self.read(request).await.map(|lines| json!({ "ok": true, "lines": lines })),
             Some("append") => match request["line"].as_str() {
                 Some(line) => self.keep(line).await.map(|new| json!({ "ok": true, "new": new })),
                 None => Err("append takes a line".to_string()),
@@ -587,6 +719,7 @@ impl Keeper {
                 Ok(json!({
                     "ok": true,
                     "events": held.events.len(),
+                    "commands": held.events.iter().filter(|e| holds_command(e)).count(),
                     "things": held.indexed.len(),
                     "lacking": self.lacking(&held, usize::MAX).len(),
                     "meaning": self.meaning.is_some(),
@@ -643,14 +776,138 @@ async fn take_in(keeper: &Keeper, home: &Path) {
     }
 }
 
+/// The database of a memory, for this process alone. While another keeper
+/// answers, it is that one's. One that no longer answers is leaving, and is
+/// waited for: it closes the database before it goes.
+async fn open(home: &Path) -> Result<Surreal<Any>, String> {
+    // Compacting was cut short between its two last steps.
+    let (db, before) = (home.join("db"), home.join(BEFORE));
+    if !db.exists() && before.exists() {
+        std::fs::rename(&before, &db).map_err(text)?;
+    }
+    let path = format!("surrealkv://{}", home.join("db").display());
+    let began = Instant::now();
+    let this = remote::Remote::at(home);
+    loop {
+        // Looked at before trying: a try that fails empties the file that
+        // says which process has it.
+        let why = match this.holder() {
+            Some(pid) => format!("process {pid} has the database open"),
+            None => match surrealdb::engine::any::connect(&path).await.map_err(text) {
+                Err(why) if why.contains("already locked") => why,
+                opened => return opened,
+            },
+        };
+        if this.answers() {
+            return Err("another keeper has this memory".to_string());
+        }
+        if began.elapsed() > CLOSING {
+            return Err(why);
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Wait until the database at `home` is closed: every handle on it is gone,
+/// what it held in memory is in its files, and its lock is free. Returns
+/// that lock, now held here: while it is, nobody else opens the database.
+async fn closed(db: &Path) -> Result<std::fs::File, String> {
+    let began = Instant::now();
+    while began.elapsed() < CLOSING {
+        if let Ok(lock) = std::fs::File::open(db.join("LOCK"))
+            && lock.try_lock().is_ok()
+        {
+            return Ok(lock);
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    Err("the database did not close in time; what it held is in its log".to_string())
+}
+
+/// What compacting did.
+pub struct Compacted {
+    pub events: usize,
+    /// How many of them held the start of a command.
+    pub commands: usize,
+}
+
+/// Write the whole memory again in a new database, without what the old one
+/// carries along: what was overwritten, and the commands that showings held.
+/// The new one takes its place only once it is closed and holds every event.
+async fn rewrite(home: &Path) -> Result<Compacted, String> {
+    // Holding the database is what keeps every keeper out meanwhile.
+    let old = open(home).await?;
+    old.use_ns("nahuali").use_db("memory").await.map_err(text)?;
+    let mut answer = old
+        .query("SELECT VALUE line FROM event ORDER BY id ASC; SELECT of, v FROM vector;")
+        .await
+        .map_err(text)?;
+    let lines: Vec<String> = answer.take(0).map_err(text)?;
+    let vectors: Vec<Value> = answer.take(1).map_err(text)?;
+    let commands = lines.iter().filter(|line| matches!(without_command(line), Cow::Owned(_))).count();
+    let lines: Vec<String> = lines.iter().map(|line| without_command(line).into_owned()).collect();
+
+    let fresh = home.join(FRESH);
+    if fresh.exists() {
+        // Left by one that was cut short: it never took the place of `db`.
+        std::fs::remove_dir_all(&fresh).map_err(text)?;
+    }
+    let new =
+        surrealdb::engine::any::connect(format!("surrealkv://{}", fresh.display())).await.map_err(text)?;
+    new.use_ns("nahuali").use_db("memory").await.map_err(text)?;
+    new.query(SCHEMA).await.map_err(text)?.check().map_err(text)?;
+    let mut events = Vec::with_capacity(lines.len());
+    for line in &lines {
+        let Line::Event(event) = Event::read(line) else {
+            return Err("it holds a line from a newer nahuali: compact it with that one".to_string());
+        };
+        events.push((*event, line.clone()));
+    }
+    for handful in events.chunks(500) {
+        put(&new, None, handful).await?;
+    }
+    for handful in vectors.chunks(200) {
+        new.query("INSERT INTO vector $rows RETURN NONE")
+            .bind(("rows", handful.to_vec()))
+            .await
+            .map_err(text)?
+            .check()
+            .map_err(text)?;
+    }
+    let mut answer = new.query("SELECT VALUE line FROM event ORDER BY id ASC").await.map_err(text)?;
+    let written: Vec<String> = answer.take(0).map_err(text)?;
+    if written != lines {
+        return Err(format!("{} events were written of {}: nothing was changed", written.len(), lines.len()));
+    }
+    // Both are closed before either is moved. A database writes to the path
+    // it was opened at until it is closed: the old one, moved while open,
+    // would write its last files over the new one.
+    drop(new);
+    drop(closed(&fresh).await?);
+    drop(old);
+    let lock = closed(&home.join("db")).await?;
+    let last = std::fs::read_to_string(home.join("db").join("LOCK")).unwrap_or_default();
+    if !matches!(last.trim(), "") && last.trim() != std::process::id().to_string() {
+        return Err("another process wrote to it meanwhile: run it again".to_string());
+    }
+
+    let (db, before) = (home.join("db"), home.join(BEFORE));
+    if before.exists() {
+        std::fs::remove_dir_all(&before).map_err(text)?;
+    }
+    std::fs::rename(&db, &before).map_err(text)?;
+    std::fs::rename(&fresh, &db).map_err(text)?;
+    drop(lock);
+    std::fs::remove_dir_all(&before).map_err(text)?;
+    Ok(Compacted { events: lines.len(), commands })
+}
+
 async fn run(home: &Path, stay: bool) -> Result<(), String> {
     let began = Instant::now();
     std::fs::create_dir_all(home.join("local")).map_err(text)?;
     // Opening the database is what makes this the only keeper: a second
     // one is refused here and leaves.
-    let db = surrealdb::engine::any::connect(format!("surrealkv://{}", home.join("db").display()))
-        .await
-        .map_err(text)?;
+    let db = open(home).await?;
     db.use_ns("nahuali").use_db("memory").await.map_err(text)?;
     db.query(SCHEMA).await.map_err(text)?.check().map_err(text)?;
     // A team's events are on its server, signed in to as this person.
@@ -691,6 +948,10 @@ async fn run(home: &Path, stay: bool) -> Result<(), String> {
         let lines = keeper.lines().await?;
         held.seen = lines.len();
         held.events = read_events(&lines);
+        if keeper.member.is_none() {
+            held.lines = by_event(lines);
+        }
+        held.indexed = keeper.left().await?;
         let read = began.elapsed();
         keeper.index(&mut held).await?;
         times = (opened, read, began.elapsed());
@@ -698,8 +959,7 @@ async fn run(home: &Path, stay: bool) -> Result<(), String> {
     take_in(&keeper, home).await;
     let taken = began.elapsed();
 
-    let socket = remote::socket(home);
-    let _ = std::fs::remove_file(&socket);
+    let socket = remote::ready_socket(home).map_err(text)?;
     let listener = UnixListener::bind(&socket).map_err(text)?;
     {
         use std::os::unix::fs::PermissionsExt;
@@ -738,18 +998,22 @@ async fn run(home: &Path, stay: bool) -> Result<(), String> {
         },
         None => None,
     };
+    // Everything that runs beside this loop, to be ended before leaving.
+    let mut beside = tokio::task::JoinSet::new();
     if let Some(listener) = answering {
         let keeper = keeper.clone();
-        tokio::spawn(async move {
+        beside.spawn(async move {
+            let mut talks = tokio::task::JoinSet::new();
             while let Ok((stream, _)) = listener.accept().await {
-                tokio::spawn(keeper.clone().answer_peer(stream));
+                talks.spawn(keeper.clone().answer_peer(stream));
+                while talks.try_join_next().is_some() {}
             }
         });
     }
     // Vectors are computed behind whoever is being answered.
     if keeper.meaning.is_some() {
         let keeper = keeper.clone();
-        tokio::spawn(async move {
+        beside.spawn(async move {
             loop {
                 keeper.behind.notified().await;
                 loop {
@@ -771,9 +1035,10 @@ async fn run(home: &Path, stay: bool) -> Result<(), String> {
         tokio::select! {
             accepted = listener.accept() => {
                 if let Ok((stream, _)) = accepted {
-                    tokio::spawn(keeper.clone().talk(stream));
+                    beside.spawn(keeper.clone().talk(stream));
                 }
             }
+            Some(_) = beside.join_next() => {}
             () = keeper.leave.notified() => break,
             () = tokio::time::sleep(Duration::from_secs(1)) => {
                 if keeper.member.is_some()
@@ -784,7 +1049,9 @@ async fn run(home: &Path, stay: bool) -> Result<(), String> {
                 seconds += 1;
                 if goes && seconds.is_multiple_of(EVERY) {
                     let keeper = keeper.clone();
-                    tokio::spawn(async move { keeper.consolidate().await });
+                    beside.spawn(async move {
+                        keeper.consolidate().await;
+                    });
                 }
                 if keeper.started.elapsed().as_secs().saturating_sub(keeper.spoken.load(Ordering::Relaxed)) >= idle {
                     break;
@@ -795,6 +1062,11 @@ async fn run(home: &Path, stay: bool) -> Result<(), String> {
     let _ = std::fs::remove_file(&socket);
     // Let the answer to whoever said "stop" reach them.
     tokio::time::sleep(Duration::from_millis(50)).await;
+    beside.shutdown().await;
+    drop(keeper);
+    if let Err(why) = closed(&home.join("db")).await {
+        eprintln!("{why}");
+    }
     eprintln!("left");
     Ok(())
 }
@@ -802,12 +1074,16 @@ async fn run(home: &Path, stay: bool) -> Result<(), String> {
 /// Be the keeper of the memory at `home`. With `stay` it never leaves by
 /// itself: for a machine that is there for the others.
 pub fn serve(home: &Path, stay: bool) -> Result<(), String> {
+    runtime()?.block_on(run(home, stay))
+}
+
+/// `nahuali compact`: the memory written again, with nothing it does not need.
+pub fn compact(home: &Path) -> Result<Compacted, String> {
+    runtime()?.block_on(rewrite(home))
+}
+
+fn runtime() -> Result<tokio::runtime::Runtime, String> {
     // The database runs its queries deep: with the stack a thread gets by
     // default, an unoptimised build falls off the end of it.
-    tokio::runtime::Builder::new_multi_thread()
-        .thread_stack_size(STACK)
-        .enable_all()
-        .build()
-        .map_err(text)?
-        .block_on(run(home, stay))
+    tokio::runtime::Builder::new_multi_thread().thread_stack_size(STACK).enable_all().build().map_err(text)
 }
