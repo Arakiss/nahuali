@@ -7,6 +7,7 @@ it as plain lines of text whenever you ask.
 <home>/db/                   the database: an embedded SurrealDB
 <home>/log/*.jsonl           lines to take in: from an export, or from another machine
 <home>/local/keeper.log      what the keeper said; stays on this machine
+<home>/local/dreams          what `nahuali dream` found and somebody judged right; stays on this machine
 <home>/local/usage/*.jsonl   how nahuali itself was used, one file a month; stays on this machine
 ```
 

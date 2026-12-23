@@ -524,6 +524,40 @@ impl Keeper {
             .collect())
     }
 
+    /// The lessons in force that are alike to each other, two by two.
+    async fn alike(&self, request: &Value) -> Result<Vec<Value>, String> {
+        if self.meaning.is_none() {
+            return Ok(Vec::new());
+        }
+        let line = request["line"].as_f64().unwrap_or(NEAR);
+        let query = format!(
+            "SELECT key, vec FROM thing WHERE vec != NONE AND kind = 'lesson' AND {}",
+            reach(request["scope"].as_str())
+        );
+        let project = request["project"].as_str().unwrap_or_default().to_string();
+        let mut answer = self.db.query(query).bind(("project", project)).await.map_err(text)?;
+        let rows: Vec<Value> = answer.take(0).map_err(text)?;
+        let held: Vec<(&str, Vec<f64>)> = rows
+            .iter()
+            .filter_map(|row| {
+                let vec: Vec<f64> = row["vec"].as_array()?.iter().filter_map(Value::as_f64).collect();
+                let long = vec.iter().map(|x| x * x).sum::<f64>().sqrt();
+                let name = row["key"].as_str()?.strip_prefix("lesson:")?;
+                (long > 0.0).then(|| (name, vec.iter().map(|x| x / long).collect()))
+            })
+            .collect();
+        let mut pairs = Vec::new();
+        for (i, (a, of_a)) in held.iter().enumerate() {
+            for (b, of_b) in &held[i + 1..] {
+                let alike: f64 = of_a.iter().zip(of_b).map(|(x, y)| x * y).sum();
+                if alike >= line {
+                    pairs.push(json!([a, b, alike]));
+                }
+            }
+        }
+        Ok(pairs)
+    }
+
     async fn lines(&self) -> Result<Vec<String>, String> {
         if self.member.is_none() {
             let mut answer =
@@ -732,6 +766,10 @@ impl Keeper {
                 .near(request)
                 .await
                 .map(|near| json!({ "ok": true, "near": near, "meaning": self.meaning.is_some() })),
+            Some("alike") => self
+                .alike(request)
+                .await
+                .map(|pairs| json!({ "ok": true, "alike": pairs, "meaning": self.meaning.is_some() })),
             Some("consolidate") => Ok(self.consolidate().await),
             Some("node") => Ok(self.met_so_far().await),
             Some("health") => {

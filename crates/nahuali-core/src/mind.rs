@@ -482,6 +482,8 @@ impl<J: Journal> Mind<J> {
         };
         if new.when.is_empty() {
             new.when = all(|l| &l.when);
+            // A list no command ever has would keep the new one from being told too.
+            new.when.retain(|w| !w.contains(','));
         }
         if new.fails.is_empty() {
             new.fails = all(|l| &l.fails);

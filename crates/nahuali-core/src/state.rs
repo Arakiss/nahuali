@@ -142,7 +142,18 @@ pub struct Lesson {
     pub sessions: BTreeMap<String, Time>,
 }
 
+/// A lesson nobody has been told of for this long has marks no command has.
+const NEVER_COMES: u64 = 14 * 86_400;
+
 impl Lesson {
+    /// Whether nothing an agent runs brings it: it has no marks, or in all
+    /// this time nothing had them.
+    pub fn is_unseen(&self, now: Time) -> bool {
+        let marked = !self.when.is_empty() || !self.fails.is_empty();
+        let list = self.fails.is_empty() && self.when.iter().all(|w| w.contains(','));
+        !marked || list || (self.shown == 0 && self.marks.at.until(now) >= NEVER_COMES)
+    }
+
     pub fn in_force(&self) -> bool {
         self.retired.is_none()
     }

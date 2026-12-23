@@ -341,7 +341,8 @@ fn session_start(
     let held = board.is_some()
         || report.state.lessons(report.scope).iter().any(|l| !l.everywhere && l.marks.project == project);
     let moments = held.then(|| report.moments(MOMENTS)).flatten().map(|m| format!("nahuali · {m}"));
-    let said: Vec<String> = [board, own, moments, failing].into_iter().flatten().collect();
+    let dreamt = held.then(|| crate::dream::nudge(mind, local, project, now)).flatten();
+    let said: Vec<String> = [board, own, moments, failing, dreamt].into_iter().flatten().collect();
     (!said.is_empty()).then(|| said.join("\n\n"))
 }
 

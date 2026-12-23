@@ -16,6 +16,15 @@ pub fn learn(argv: &[String]) -> Result<String, Failure> {
     )?;
     // The words of a command say when as well as a sentence does.
     let marks = args.values("when");
+    if let Some(list) = marks.iter().find(|w| w.contains(',')) {
+        let each = list.split(',').map(str::trim).filter(|w| !w.is_empty());
+        let each: Vec<String> = each.take(4).map(|w| format!("--when \"{w}\"")).collect();
+        return Err(usage(format!(
+            "--when takes the words of one command, in their order, and no command has \"{list}\"\n  \
+             say each moment apart, in words only it has: {}",
+            each.join(" ")
+        )));
+    }
     let from_marks = (!marks.is_empty()).then(|| format!("before `{}`", marks.join("` or `")));
     let fails = args.values("fails");
     let from_fails = (!fails.is_empty()).then(|| format!("it fails with \"{}\"", fails.join("\" or \"")));
@@ -39,6 +48,7 @@ pub fn learn(argv: &[String]) -> Result<String, Failure> {
         stop: args.has("stop"),
         replaces,
     };
+    let marks_given = !new.when.is_empty();
     let mut mind = open(&args)?;
     let placed = new.everywhere || !new.replaces.is_empty();
     let whereabouts = if placed { String::new() } else { settle(&mut args, &mind, None)? };
@@ -68,7 +78,7 @@ pub fn learn(argv: &[String]) -> Result<String, Failure> {
     } else {
         ""
     };
-    let often = match lesson.when.iter().find(|w| w.split_whitespace().count() == 1) {
+    let often = match lesson.when.iter().find(|w| w.chars().all(char::is_alphabetic)) {
         Some(word) => format!(
             "  \"{word}\": a mark of one word comes with every command that has it; \
              two or three that only this moment has, as \"git push\", are told when they should be\n"
@@ -80,7 +90,8 @@ pub fn learn(argv: &[String]) -> Result<String, Failure> {
     } else {
         let old: Vec<_> =
             instead.iter().map(|l| format!("lesson:{}", l.strip_prefix("lesson:").unwrap_or(l))).collect();
-        format!("  in the place of {}, which is no longer told\n", old.join(" and "))
+        let from = if marks_given || lesson.when.is_empty() { "" } else { "; its marks are theirs" };
+        format!("  in the place of {}, no longer told{from}\n", old.join(" and "))
     };
     Ok(format!(
         "lesson:{} · in force in {reach} · {does} {moments}\n{instead}{often}{unseen}{whereabouts}",
@@ -313,7 +324,7 @@ pub fn recall(argv: &[String]) -> Result<String, Failure> {
     Ok(out)
 }
 
-fn count(n: usize, one: &str, many: &str) -> String {
+pub fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 

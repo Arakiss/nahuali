@@ -120,6 +120,25 @@ a command is refused with a lesson, read it; if you still mean the command,
 run it again. If a lesson is no longer true: `nahuali retire NAME "why"`, or
 `nahuali learn "WHAT IS TRUE NOW" --replaces NAME`.
 
+## When the memory says something has to be put right
+
+```sh
+nahuali dream
+```
+
+It shows lessons out of date or said twice, paths that are gone, failures
+nobody learned from and work left behind, each with its evidence and the
+command that settles it. It changes nothing: you judge. When your own work
+leaves room, take one or two.
+
+- Settle only what you can check. Look at the file, the version or the code
+  before you say what is true now; two lessons that look alike may be about
+  two different things.
+- One lesson in the place of several says all that they said that is still
+  true, in its own words, not the first one again.
+- What is right as it is: `nahuali dream --fine NAME`. When you cannot tell,
+  leave it.
+
 ## Something worth knowing that is not the state of a work
 
 ```sh

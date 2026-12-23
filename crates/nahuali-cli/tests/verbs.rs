@@ -2127,3 +2127,124 @@ fn a_correction_reaches_wherever_what_it_corrects_did() {
     let (_, said) = learned(&desk, &["learn", "Two again", "--replaces", &b]);
     assert!(said.contains("in force in borealis"), "it stays where the old one was: {said}");
 }
+
+#[test]
+fn a_dream_finds_what_is_out_of_date_and_changes_nothing() {
+    let desk = Desk::with_meaning("dream");
+    assert!(desk.run(&["dream"]).ok().contains("nothing to put right"));
+    let (old, _) = learned(
+        &desk,
+        &["learn", "Draw the maps with painter-6.2, never by hand", "--when", "draw map", "--everywhere"],
+    );
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let (new, _) =
+        learned(&desk, &["learn", "painter-6.3 took the place of painter-6.2", "--when", "draw map"]);
+    let (lost, _) = learned(
+        &desk,
+        &["learn", "Check it with /usr/bin/atlas-check.sh before you send it", "--when", "send map"],
+    );
+    learned(&desk, &["learn", "Start it with /usr/bin/env, whatever the machine", "--when", "start map"]);
+    let before = desk.run(&["export"]).ok();
+
+    let found = desk.run(&["dream"]).ok();
+    assert!(found.contains("2 things to put right. Nothing was changed"), "{found}");
+    assert!(found.contains("one lesson names painter-6.2, and a later one painter-6.3"), "{found}");
+    assert!(found.contains(&format!("nahuali learn \"…\" --replaces {old} --replaces {new}")), "{found}");
+    assert!(found.contains("/usr/bin/atlas-check.sh, which is not on this machine"), "{found}");
+    assert_eq!(desk.run(&["export"]).ok(), before, "it only looks");
+
+    // What was corrected is no longer found, nor what was judged right.
+    desk.run(&["learn", "Check it with the atlas command", "--replaces", &lost]).ok();
+    let found: serde_json::Value = serde_json::from_str(&desk.run(&["dream", "--json"]).ok()).unwrap();
+    assert_eq!(found["found"].as_array().unwrap().len(), 1, "{found}");
+    let name = found["found"][0]["name"].as_str().unwrap();
+    assert!(desk.run(&["dream", "--fine", "zzzzzz"]).err.contains("nothing found here"));
+    desk.run(&["dream", "--fine", &format!("dream:{name}")]).ok();
+    assert!(desk.run(&["dream"]).ok().contains("nothing to put right"));
+}
+
+#[test]
+fn a_dream_gathers_what_was_said_more_than_once() {
+    let desk = Desk::new("dream-twice");
+    for rule in [
+        "Never stop to ask before a small local change",
+        "Before a small local change, never stop and ask",
+        "Export every map in both themes",
+    ] {
+        desk.run(&["learn", rule, "--when", "git commit"]).ok();
+    }
+    let found = desk.run(&["dream"]).ok();
+    assert!(found.contains("2 lessons may say the same") && !found.contains("both themes"), "{found}");
+    let settle =
+        found.lines().find_map(|l| l.trim().strip_prefix("if one can say it all: nahuali ")).unwrap();
+    let names: Vec<&str> = settle.split(' ').filter(|w| w.len() == 6 && *w != "learn").collect();
+    desk.run(&[
+        "learn",
+        "Do small local changes without asking",
+        "--replaces",
+        names[0],
+        "--replaces",
+        names[1],
+    ])
+    .ok();
+    assert!(desk.run(&["dream"]).ok().contains("nothing to put right"));
+}
+
+#[test]
+fn a_dream_shows_how_others_got_past_a_failure_and_is_named_once_a_day() {
+    let desk = Desk::new("dream-fails");
+    desk.run(&["update", "importer", "--line", "reads the formats"]).ok();
+    let none = serde_json::json!({});
+    for session in ["s1", "s2", "s3"] {
+        let record = desk.root.join("records").join(format!("{session}.jsonl"));
+        std::fs::create_dir_all(record.parent().unwrap()).unwrap();
+        let tried = |id: &str, command: &str| {
+            format!(
+                "{}\n",
+                serde_json::json!({ "type": "assistant", "message": { "content": [
+                { "type": "tool_use", "id": id, "name": "Bash", "input": { "command": command } } ] } })
+            )
+        };
+        std::fs::write(&record, tried("t1", "timeout 60 bin/build --all maps")).unwrap();
+        record_failure(&record, "t1", "(eval):1: command not found: timeout");
+        let mut text = std::fs::read_to_string(&record).unwrap();
+        text.push_str(&tried("t2", "bin/build --all maps"));
+        std::fs::write(&record, text).unwrap();
+        claude(&desk, "pre-tool", session, none.clone());
+    }
+    let begins = claude(&desk, "session-start", "s4", none.clone());
+    assert!(begins.contains("may have to be put right (nobody learned)"), "{begins}");
+    let again = claude(&desk, "session-start", "s5", none);
+    assert!(!again.contains("put right"), "once a day: {again}");
+
+    let found = desk.run(&["dream"]).ok();
+    assert!(
+        found.contains("3 agents ran into this") && found.contains("failed: timeout 60 bin/build"),
+        "{found}"
+    );
+    assert!(found.contains("worked: bin/build --all maps"), "{found}");
+    desk.run(&["learn", "There is no timeout here: run it without", "--fails", "command not found timeout"])
+        .ok();
+    assert!(desk.run(&["dream"]).ok().contains("nothing to put right"));
+}
+
+#[test]
+fn a_mark_no_command_has_does_not_hide_a_lesson() {
+    let desk = Desk::new("lists");
+    let list = desk.run(&["learn", "Say it plainly", "--when", "copy, words, ui"]);
+    assert!(list.code != 0 && list.err.contains("--when \"copy\" --when \"words\""), "{}", list.err);
+    let one = desk.run(&["learn", "Draw small", "--when", "draw.sh"]).ok();
+    assert!(!one.contains("one word"), "a name of its own is no common word: {one}");
+
+    // Lists kept from before are told by their moment, as if they had no mark.
+    let mut event: serde_json::Value =
+        serde_json::from_str(desk.run(&["export"]).ok().lines().next().unwrap()).unwrap();
+    event["id"] = another_id(&event).into();
+    event["what"]["learn"] = serde_json::json!({ "lesson": "w0rds1", "rule": "Say it plainly",
+        "moment": "before writing for people", "when": ["copy, words, ui"] });
+    let old = Desk::new("lists-old");
+    std::fs::create_dir_all(old.home().join("log")).unwrap();
+    std::fs::write(old.home().join("log").join("old.jsonl"), format!("{event}\n")).unwrap();
+    let begins = claude(&old, "session-start", "s1", serde_json::json!({}));
+    assert!(begins.contains("lesson:w0rds1  before writing for people"), "{begins}");
+}

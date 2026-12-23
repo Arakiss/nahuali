@@ -201,6 +201,47 @@ Played again over those 28 days, the five lines would have named 29% of all fail
 
 When Claude Code compacts a long conversation, the agent forgets what it was told. Nahuali then gives it back what it had written on its own cards, whole, and tells it again the lessons whose moment comes.
 
+### It dreams, and does not rewrite itself
+
+What is held goes out of date, and says the same thing twice. Other memories have a model go over them and write them again. Nahuali goes over what it holds and shows what it doubts, with its evidence and the command that settles it. An agent or you decide.
+
+```sh
+nahuali dream
+```
+
+```text
+atlas · 2 things to put right. Nothing was changed: judge each before you settle it
+
+OUT OF DATE  dream:n0da7t
+  one lesson names painter-6.2, and a later one painter-6.3
+  lesson:mvtqzj  Draw the maps with painter-6.2, never by hand
+    every project · told 214 times · 24 d ago
+  lesson:c4k8wd  painter-6.3 took the place of painter-6.2
+    atlas · told 3 times · 9 d ago
+  if one took the place of the other: nahuali learn "…" --replaces mvtqzj --replaces c4k8wd
+
+NOBODY LEARNED  dream:h2x9rs
+  9 agents ran into this, and no lesson is about it
+  (eval): command not found: timeout
+  failed: timeout 60 bin/build --all maps
+    worked: bin/build --all maps
+  if you see what avoids it: nahuali learn "WHAT TO DO INSTEAD" --fails "WORDS OF THE ERROR"
+```
+
+| It looks for | How |
+| --- | --- |
+| Lessons out of date | One names a version, and a later one names the same thing with another |
+| Lessons said more than once | They are alike in meaning, or in their words when there is no model |
+| Paths that are gone | A lesson names a whole path that is not on this machine |
+| Failures nobody learned from | They keep stopping agents and no lesson is about them. What those who got past them ran is read from their own records at that moment, with passwords and keys left out, and is not kept |
+| Work left behind | It was moving and has had no word for 14 days |
+
+It runs when someone asks. With the hooks, whoever starts first each day on a project is told in one line that there is something to put right. `--fine NAME` leaves something as it is for good, `--all` looks at every project. Nothing is lost by settling: a lesson that was replaced can still be read with `nahuali show`.
+
+On a copy of a real memory, over the 136 lessons one project hears, an agent that was told nothing but to run it settled its six findings in one go: 14 lessons became 6, one of them had been sending agents to a model out of use, and two contradicted each other.
+
+It does not rewrite on its own because we found no proof that it helps. In [a public test of memories that sleep](https://arxiv.org/abs/2608.20664), the one that consolidated solved 95 of 180 tasks and the one that kept everything as it was, 89: a difference its author does not take for one.
+
 ### Ask it a question
 
 ```sh

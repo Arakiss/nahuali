@@ -150,7 +150,7 @@ impl Report<'_> {
     /// told when their moment comes, but it can know that they are there.
     pub fn moments(&self, bytes: usize) -> Option<String> {
         let mut lessons = self.state.lessons(self.scope);
-        lessons.retain(|l| l.when.is_empty() && l.fails.is_empty());
+        lessons.retain(|l| l.is_unseen(self.now));
         lessons.sort_by_key(|l| (l.marks.project != self.project, std::cmp::Reverse(l.marks.at)));
         let mut out = String::new();
         let mut told = 0;
@@ -169,7 +169,7 @@ impl Report<'_> {
             out.push_str(&format!("  +{} more · `nahuali lessons` shows them all\n", lessons.len() - told));
         }
         Some(format!(
-            "LESSONS TO READ WHEN THEIR MOMENT COMES\nNo command shows it, so nothing else will tell you. \
+            "LESSONS TO READ WHEN THEIR MOMENT COMES\nNo command has shown it, so nothing else will tell you. \
              If one is about what you are going to do, read it first: `nahuali show NAME`\n{out}"
         ))
     }

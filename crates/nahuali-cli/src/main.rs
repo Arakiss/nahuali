@@ -5,6 +5,7 @@
 
 mod args;
 mod doctor;
+mod dream;
 mod env;
 mod heard;
 mod help;
@@ -88,6 +89,9 @@ learn \"RULE\"
   nahuali failing             what keeps going wrong here these days, heard from the records
                               of Claude Code, Codex and Antigravity (--json). Kept on this machine only; NAHUALI_FAILURES=off stops it
   nahuali retire LESSON \"WHY\" it stopped being true
+  nahuali dream               what this memory finds in itself: lessons out of date or said twice, paths
+                              that are gone, failures nobody learned from, work left behind. It changes
+                              nothing (--all: every project, --json, --fine NAME: right as it is)
 
 note \"TEXT\"
   --tag WORD                  a word to find it by (repeatable)
@@ -274,6 +278,7 @@ fn verb(name: &str) -> Option<Verb> {
         "check" => more::check,
         "lessons" => more::lessons,
         "failing" => more::failing,
+        "dream" => dream::run,
         "retire" => more::retire,
         "note" => more::note,
         "recall" => more::recall,

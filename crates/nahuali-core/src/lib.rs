@@ -17,8 +17,10 @@
 //! - [`fails`]: what a failure says, without what is only of that one time.
 //! - [`shell`]: a command line read as the commands it is.
 //! - [`rank`]: which of the things held answer a question, best first.
+//! - [`dream`]: what of what is held may be out of date or said twice.
 //! - [`mind`]: the verbs.
 
+pub mod dream;
 pub mod event;
 pub mod fails;
 pub mod id;
