@@ -496,15 +496,7 @@ fn board(argv: &[String]) -> Result<String, Failure> {
     let mind = open(&args)?;
     let journal = mind.journal().clone();
     let src = live::Live::new(mind, me(&args)).finding(Box::new(move |about| {
-        let asked = nahuali_core::words::plain(about).join(" ");
-        let keys = if asked.is_empty() {
-            Vec::new()
-        } else {
-            journal.search(&asked, "everything", "", 12).unwrap_or_default()
-        };
-        let near =
-            journal.near(about, "everything", "", None, 5, None).map(|(near, _)| near).unwrap_or_default();
-        (keys, near)
+        journal.near(about, "everything", "", None, 200, Some(0.0)).map(|(near, _)| near).unwrap_or_default()
     }));
     nahuali_tui::run(&src, options)
         .map_err(|e| Failure::Refused(format!("the terminal could not be drawn: {e}")))?;

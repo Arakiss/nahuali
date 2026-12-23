@@ -2,7 +2,9 @@
 //! who said each thing, how sure they were and as of when. Written for an
 //! agent to read at the start of its work, and short enough for a person.
 
-use nahuali_core::{Actor, Ask, Closed, Lesson, Marks, Scope, Standing, State, Status, Thing, Time, Work};
+use nahuali_core::{
+    Actor, Answer, Ask, Closed, Lesson, Marks, Scope, Standing, State, Status, Thing, Time, Work,
+};
 use serde_json::{Value, json};
 
 /// Decisions stay in `status` this long, so whoever asked finds the answer.
@@ -509,5 +511,24 @@ pub fn thing_block(thing: &Thing, wide: bool, alike: Option<f64>, now: Time) -> 
         marks.push_str(&format!(" · {alike:.2} alike"));
     }
     out.push_str(&format!("{pad}{marks}\n"));
+    out
+}
+
+/// Something that answers a question, with what brought it: nothing more to
+/// say when it holds every word now.
+pub fn answer_block(answer: &Answer, wide: bool, now: Time) -> String {
+    let mut out = thing_block(&answer.thing, wide, None, now);
+    let pad = " ".repeat(answer.thing.key.chars().count() + 4);
+    if let Some(before) = &answer.before {
+        out.push_str(&format!("{pad}it said, {}: {}\n", before.at.ago(now), start(&before.what, SHOWN)));
+    }
+    if !answer.every {
+        let mut why = Vec::new();
+        if !answer.holds.is_empty() {
+            why.push(format!("holds {}", answer.holds.join(", ")));
+        }
+        why.extend(answer.alike.map(|alike| format!("{alike:.2} alike")));
+        out.push_str(&format!("{pad}{}\n", why.join(" · ")));
+    }
     out
 }

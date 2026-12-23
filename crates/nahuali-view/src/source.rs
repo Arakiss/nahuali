@@ -152,8 +152,16 @@ pub struct Found {
     pub title: String,
     pub detail: Vec<String>,
     pub marks: Marks,
-    /// How alike it is, in hundredths, when it was found by its meaning
-    /// and not by its words.
+    /// Why it is offered, when it does not hold every word asked for.
+    pub close: Option<Close>,
+}
+
+/// What brought something that does not hold every word asked for.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Close {
+    /// The words it does hold.
+    pub holds: Vec<String>,
+    /// How alike in meaning it is, in hundredths.
     pub alike: Option<u8>,
 }
 
@@ -197,7 +205,7 @@ pub trait ViewSource {
     /// The past of one item, newest first.
     fn history(&self, id: &str) -> Vec<Change>;
     /// What is known about something: first what holds every word asked
-    /// for, then what is only close in meaning. Empty is a correct answer.
+    /// for, then what holds some of it or is close in meaning. Empty is a correct answer.
     fn recall(&self, about: &str) -> Vec<Found>;
     /// Answer an ask: it leaves the board and becomes a decision.
     fn answer(&self, ask: &str, text: &str) -> Result<(), String>;

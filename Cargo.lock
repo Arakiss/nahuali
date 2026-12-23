@@ -3425,6 +3425,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "nahuali-bench"
+version = "0.3.0"
+dependencies = [
+ "nahuali-core",
+ "nahuali-embed",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "nahuali-cli"
 version = "0.3.0"
 dependencies = [

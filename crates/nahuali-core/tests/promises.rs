@@ -574,7 +574,12 @@ fn recall_returns_what_holds_every_word_and_nothing_else() {
     .unwrap();
 
     let keys = |m: &Mind<MemJournal>, scope, about: &str| {
-        m.state().recall(scope, about).into_iter().map(|t| t.key).collect::<Vec<_>>()
+        m.state()
+            .answers(scope, about, &[], 0.65)
+            .into_iter()
+            .filter(|a| a.every)
+            .map(|a| a.thing.key)
+            .collect::<Vec<_>>()
     };
     assert_eq!(
         keys(&m, Scope::Project("atlas"), "audit"),

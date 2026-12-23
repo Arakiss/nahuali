@@ -410,8 +410,8 @@ fn found_item(f: &Found, now: Stamp) -> Item {
         _ => ("●", Tone::Accent),
     };
     let mut meta = format!("{} · {} ago", f.kind, f.marks.as_of.age(now));
-    if let Some(alike) = f.alike {
-        meta = format!("0.{alike:02} alike · {meta}");
+    if let Some(close) = &f.close {
+        meta = format!("{} · {meta}", why(close));
     }
     let mut item =
         Item::new(vec![Span::strong(format!("{}  ", f.marks.project), Tone::Accent), Span::plain(&f.title)])
@@ -431,15 +431,25 @@ fn found_card(f: &Found, history: &[Change], now: Stamp) -> Node {
             selected: None,
         });
     }
-    if let Some(alike) = f.alike {
+    if let Some(close) = &f.close {
         parts.push(Node::Text(vec![Span::new(
-            format!("Found by its meaning, not by its words: 0.{alike:02} alike. Judge whether it is about what you asked."),
+            format!(
+                "Not every word you asked for is in it: {}. Judge whether it is about what you asked.",
+                why(close)
+            ),
             Tone::Warn,
         )]));
     }
     parts.extend(marks_node(&f.marks, now));
     parts.extend(history_node(history, now));
     Node::card(format!("{} · {}", f.kind, f.marks.project), Tone::Accent, Node::Col(parts))
+}
+
+/// What brought something that does not hold every word: `holds audit · 0.71 alike`.
+fn why(close: &crate::source::Close) -> String {
+    let holds = (!close.holds.is_empty()).then(|| format!("holds {}", close.holds.join(", ")));
+    let alike = close.alike.map(|alike| format!("0.{alike:02} alike"));
+    holds.into_iter().chain(alike).collect::<Vec<_>>().join(" · ")
 }
 
 fn recall(src: &dyn ViewSource, ui: &UiState) -> Screen {
@@ -466,7 +476,9 @@ fn recall(src: &dyn ViewSource, ui: &UiState) -> Screen {
                 Tone::Accent,
                 Node::Empty {
                     title: "Type what you want to know".into(),
-                    line: "Cards, decisions, lessons and notes that hold every word you type.".into(),
+                    line:
+                        "In a few words or in a sentence: cards and their past, decisions, lessons and notes."
+                            .into(),
                 },
             ),
         ])
@@ -487,9 +499,9 @@ fn recall(src: &dyn ViewSource, ui: &UiState) -> Screen {
         if ui.detail {
             found_card(&found[at], &src.history(&found[at].id), now)
         } else {
-            // What the words found comes first; what only the meaning found
-            // comes after, apart, and is named for what it is.
-            let matches = found.iter().take_while(|f| f.alike.is_none()).count();
+            // What holds every word comes first; what holds some of them or
+            // is only alike in meaning comes after, apart, and says why.
+            let matches = found.iter().take_while(|f| f.close.is_none()).count();
             let mut cards = vec![question];
             if matches > 0 {
                 cards.push(Node::card(
@@ -503,7 +515,7 @@ fn recall(src: &dyn ViewSource, ui: &UiState) -> Screen {
             }
             if matches < found.len() {
                 cards.push(Node::card(
-                    format!("Close in meaning · {} (not the same words)", found.len() - matches),
+                    format!("Close · {} (some of the words, or other words)", found.len() - matches),
                     Tone::Warn,
                     Node::List {
                         items: found[matches..].iter().map(|f| found_item(f, now)).collect(),

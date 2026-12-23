@@ -1,9 +1,7 @@
 //! The second and third parts: lessons that arrive at the moment of the
 //! act, and notes that are recalled only when they clearly belong.
 
-use std::collections::HashMap;
-
-use nahuali_core::{Doing, Lesson, Mind, NewLesson, NewNote, Scope, Thing, Time};
+use nahuali_core::{Answer, Doing, Lesson, Mind, NewLesson, NewNote, Scope, Thing, Time};
 use serde_json::json;
 
 use crate::remote::Remote;
@@ -202,116 +200,80 @@ pub fn forget(argv: &[String]) -> Result<String, Failure> {
     Ok(format!("note:{} · forgotten · {}\n", note.id, note.text))
 }
 
-/// How many things a search counts before it stops counting.
-const MOST: u64 = 200;
+/// How alike a thing has to be to be offered for its meaning alone. Below
+/// it, eight of nine things were about something else. `NAHUALI_NEAR` moves it.
+pub fn line() -> f64 {
+    std::env::var("NAHUALI_NEAR").ok().and_then(|v| v.parse().ok()).unwrap_or(0.65)
+}
 
-/// `nahuali recall "WHAT ABOUT"`: what is known about something. The
-/// database finds what holds every word; an empty answer is a correct one.
+/// `nahuali recall "WHAT ABOUT"`: what is known about something, asked in a
+/// few words or in a sentence. An empty answer is a correct one.
 pub fn recall(argv: &[String]) -> Result<String, Failure> {
     let args = parse(argv, &["limit"], &["all", "json", "keys"])?;
     let [about] =
         words(&args, "recall takes what you want to know about, in quotes: nahuali recall \"audit date\"")?;
     let limit = match args.value("limit") {
-        Some(n) => n.parse::<u64>().map_err(|_| usage("--limit takes a number"))?,
+        Some(n) => n.parse::<usize>().map_err(|_| usage("--limit takes a number"))?,
         None => 8,
     };
     let mind = open(&args)?;
     let project = env::project(args.value("project")).map_err(Failure::Usage)?;
     let scope = if args.has("all") { Scope::AllFrom(&project) } else { Scope::Project(&project) };
-    let asked: Vec<String> = nahuali_core::words::plain(&about);
-    // One more than is shown, up to MOST, to say how many there are.
-    let mut keys = if asked.is_empty() {
-        Vec::new()
-    } else {
-        mind.journal()
-            .search(
-                &asked.join(" "),
-                if args.has("all") { "all" } else { "project" },
-                &project,
-                limit.max(MOST),
-            )
-            .map_err(|e| Failure::Refused(e.to_string()))?
-    };
-    let all = keys.len();
-    keys.truncate(limit as usize);
-    // What the database answered, before anything here looks at it: for
-    // whoever wants to see that its own reach is right.
-    if args.has("keys") {
-        let reach = if args.has("all") { "all" } else { "project" };
-        let near = mind
-            .journal()
-            .near(&about, reach, &project, None, 5, None)
-            .map(|(near, _)| near)
-            .unwrap_or_default();
-        let near = near.iter().filter(|(key, _)| !keys.contains(key)).map(|(key, _)| format!("near {key}\n"));
-        return Ok(keys.iter().map(|k| format!("{k}\n")).chain(near).collect());
-    }
-    let mut held: HashMap<String, Thing> =
-        mind.state().things().into_iter().map(|t| (t.key.clone(), t)).collect();
-    // The database already left out what this project may not see. Checking
-    // again here costs nothing and does not depend on the index being right.
-    let found: Vec<Thing> = keys
-        .iter()
-        .filter_map(|k| held.remove(k))
-        .filter(|t| scope.reaches(&t.marks, t.everywhere))
-        .collect();
-    // What the words missed and the meaning did not. Kept apart and said to
-    // be so: it is a likeness, not a match.
-    let near: Vec<(Thing, f64)> = mind
+    let near = mind
         .journal()
-        .near(&about, if args.has("all") { "all" } else { "project" }, &project, None, 5, None)
+        .near(&about, if args.has("all") { "all" } else { "project" }, &project, None, 200, Some(0.0))
         .map(|(near, _)| near)
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|(key, alike)| held.remove(&key).map(|thing| (thing, alike)))
-        .filter(|(t, _)| scope.reaches(&t.marks, t.everywhere))
-        .collect();
+        .unwrap_or_default();
+    // What the database itself says is alike, before anything here looks at
+    // it: for whoever wants to see that its own reach is right.
+    if args.has("keys") {
+        return Ok(near.iter().map(|(key, _)| format!("{key}\n")).collect());
+    }
+    let answers = mind.state().answers(scope, &about, &near, line());
+    let (all, whole) = (answers.len(), answers.iter().filter(|a| a.every).count());
+    let shown = &answers[..all.min(limit)];
+    let (found, close) = shown.split_at(whole.min(shown.len()));
 
     crate::uses::count("found", found.len());
-    crate::uses::count("near", near.len());
+    crate::uses::count("near", close.len());
     let whose = if args.has("all") { "every project" } else { project.as_str() };
     if args.has("json") {
-        let thing = |t: &Thing, alike: Option<f64>| {
+        let thing = |a: &Answer| {
+            let t = &a.thing;
             json!({
-                "key": t.key, "kind": t.kind, "title": t.title, "detail": t.detail, "alike": alike,
+                "key": t.key, "kind": t.kind, "title": t.title, "detail": t.detail, "alike": a.alike,
+                "holds": a.holds, "share": (a.share * 100.0).round() / 100.0,
+                "before": a.before.as_ref().map(|b| json!({ "at": b.at, "by": b.by, "what": b.what })),
                 "marks": {
                     "who": t.marks.who, "sure": t.marks.sure, "at": t.marks.at,
                     "commit": t.marks.commit, "project": t.marks.project, "private": t.marks.private,
                 },
             })
         };
-        let found: Vec<_> = found.iter().map(|t| thing(t, None)).collect();
-        let near: Vec<_> = near.iter().map(|(t, alike)| thing(t, Some(*alike))).collect();
+        let list = |answers: &[Answer]| answers.iter().map(thing).collect::<Vec<_>>();
+        let (found, near) = (list(found), list(close));
         return Ok(format!("{}\n", json!({ "about": about, "found": found, "of": all, "near": near })));
     }
-    if found.is_empty() && near.is_empty() {
+    if all == 0 {
         return Ok(format!("{whose} · nothing known about \"{about}\"\n"));
     }
     let now = Time::from_millis(env::now_ms());
-    let mut out = match (found.len(), near.len()) {
-        (0, n) => format!(
-            "{whose} · nothing holds the words \"{about}\"; {} close in meaning\n",
-            count(n, "thing is", "things are")
-        ),
-        (f, n) => {
-            let known = match (all > f, all as u64 >= MOST) {
-                (false, _) => count(f, "thing", "things"),
-                (true, false) => format!("{f} of {all} things"),
-                (true, true) => format!("{f} of {MOST} or more things"),
-            };
-            let near = if n == 0 { String::new() } else { format!(", and {n} more close in meaning") };
-            let rest =
-                if all > f { format!(" · `--limit {}` shows more", all.min(50)) } else { String::new() };
-            format!("{whose} · {known} known about \"{about}\"{near}{rest}\n")
-        }
+    let known = if all > shown.len() {
+        format!("{} of {all} things · `--limit {}` shows more", shown.len(), all.min(50))
+    } else {
+        count(all, "thing", "things")
     };
-    for thing in &found {
-        out.push_str(&text::thing_block(thing, args.has("all"), None, now));
+    let mut out = match whole {
+        0 => format!("{whose} · nothing holds every word of \"{about}\"; close to it: {known}\n"),
+        _ => format!("{whose} · known about \"{about}\": {known}\n"),
+    };
+    for answer in found {
+        out.push_str(&text::answer_block(answer, args.has("all"), now));
     }
-    if !near.is_empty() {
-        out.push_str("\nCLOSE IN MEANING (not the same words; judge them)\n");
-        for (thing, alike) in &near {
-            out.push_str(&text::thing_block(thing, args.has("all"), Some(*alike), now));
+    if !close.is_empty() {
+        out.push_str("\nCLOSE (some of the words, or other words; judge them)\n");
+        for answer in close {
+            out.push_str(&text::answer_block(answer, args.has("all"), now));
         }
     }
     Ok(out)

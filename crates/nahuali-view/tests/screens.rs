@@ -325,7 +325,7 @@ fn what_only_the_meaning_found_is_shown_apart_and_named_a_likeness() {
     let mut ui = ui(View::Recall);
     typed(&mut ui, "release");
     let found = src.recall("release");
-    let matches = found.iter().take_while(|f| f.alike.is_none()).count();
+    let matches = found.iter().take_while(|f| f.close.is_none()).count();
     assert!(matches >= 1 && matches < found.len(), "the sample holds both kinds");
     let body = said(&build(&src, &ui).body);
     assert!(body.contains(&format!("Found · {matches}")), "{body}");

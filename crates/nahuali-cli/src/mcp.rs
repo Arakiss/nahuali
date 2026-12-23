@@ -117,9 +117,9 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "recall",
-        says: "What is known about something: cards, decisions, lessons and notes that hold every word you ask for. Nothing known is a normal answer.",
+        says: "What is known about something: cards and what they said before, decisions, lessons and notes. First what holds every word, then what is close, with why. Nothing known is a normal answer.",
         takes: &[
-            ("about", Kind::Word, "A few words. Every one of them has to be there."),
+            ("about", Kind::Word, "A question, in a few words or a sentence."),
             ("all", Kind::Flag, "Every project, without what is private to another one."),
         ],
     },

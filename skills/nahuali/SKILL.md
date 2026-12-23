@@ -120,14 +120,15 @@ One or two sentences, with the words someone would look for. Not a diary.
 nahuali recall "audit date"
 ```
 
-It returns the cards, decisions, lessons and notes that hold every word you
-ask for, each with who said it, how sure they were and when. Ask with a few
-exact words. "Nothing known" is a correct answer: say so instead of
+Ask in a few words or in a sentence, in the language of the work. It returns
+cards, decisions, lessons and notes, each with who said it, how sure they
+were and when. "it said, 3 d ago: …" under a card is what it said then, not
+what is true now. "Nothing known" is a correct answer: say so instead of
 guessing. `--all` looks in every project.
 
-Under "CLOSE IN MEANING" it may add things that do not hold your words but
-are about something alike. They are likenesses, not matches: read each one
-and use it only if it is really about what you asked.
+What holds every word comes first. Under "CLOSE" comes what holds some of
+them or says something alike in other words, with which words or how alike:
+read each one and use it only if it is really about what you asked.
 
 ## Reach
 

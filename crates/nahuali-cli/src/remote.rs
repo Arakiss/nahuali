@@ -128,22 +128,6 @@ impl Remote {
         self
     }
 
-    /// The keys of what holds every word of `words`, the best match first,
-    /// as far as `scope` (`project`, `all` or `everything`) reaches.
-    pub fn search(&self, words: &str, scope: &str, project: &str, limit: u64) -> io::Result<Vec<String>> {
-        if !self.exists() {
-            return Ok(Vec::new());
-        }
-        let answer =
-            self.call("search", json!({ "q": words, "scope": scope, "project": project, "limit": limit }))?;
-        Ok(answer["keys"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|k| k.as_str().map(str::to_string))
-            .collect())
-    }
-
     /// What is closest in meaning to `asked`, each with how alike it is,
     /// and whether this memory has a model to tell at all.
     pub fn near(

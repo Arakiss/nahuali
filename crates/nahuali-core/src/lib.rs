@@ -15,12 +15,14 @@
 //! - [`journal`]: where lines are kept.
 //! - [`words`]: how a lesson's moment is recognised in what is about to be done.
 //! - [`shell`]: a command line read as the commands it is.
+//! - [`rank`]: which of the things held answer a question, best first.
 //! - [`mind`]: the verbs.
 
 pub mod event;
 pub mod id;
 pub mod journal;
 pub mod mind;
+pub mod rank;
 pub mod shell;
 pub mod state;
 pub mod time;
@@ -29,6 +31,8 @@ pub mod words;
 pub use event::{Actor, Event, Status, Sure, What};
 pub use journal::{FileJournal, Journal, MemJournal};
 pub use mind::{Error, Mind, NewAsk, NewLesson, NewNote, Signature, Update};
-pub use state::{Applies, Ask, Change, Closed, Lesson, Marks, Note, Scope, Standing, State, Thing, Work};
+pub use state::{
+    Answer, Applies, Ask, Change, Closed, Lesson, Marks, Note, Scope, Standing, State, Thing, Work,
+};
 pub use time::Time;
 pub use words::Doing;

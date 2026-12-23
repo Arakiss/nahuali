@@ -51,18 +51,6 @@ fn root(word: &str) -> String {
     word.to_string()
 }
 
-/// The words of a text that mark something, as they were written: lower
-/// case, accents folded, without the words that mark nothing and without
-/// cutting them to a root. For whoever has a better root-finder of its own.
-pub fn plain(text: &str) -> Vec<String> {
-    let folded: String = text.to_lowercase().chars().map(fold).collect();
-    folded
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty() && !STOP.contains(w))
-        .map(str::to_string)
-        .collect()
-}
-
 /// The terms of a text, in the order they stand: lower case, accents
 /// folded, split at anything that is not a letter or a digit, without the
 /// words that mark nothing.
@@ -75,6 +63,71 @@ pub fn sequence(text: &str) -> Vec<String> {
         .filter(|w| !w.is_empty())
         .collect()
 }
+
+/// Words a question is made of and that say nothing of what it is about.
+const ASKING: &[&str] = &[
+    "about", "am", "any", "can", "could", "did", "does", "had", "has", "have", "how", "i", "if", "me", "my",
+    "should", "so", "some", "than", "there", "these", "they", "those", "was", "we", "were", "what", "where",
+    "which", "who", "whom", "why", "will", "would", "como", "cual", "cuales", "cuando", "cuanto", "cuantos",
+    "donde", "esta", "este", "esto", "fue", "ha", "hay", "he", "hemos", "me", "mi", "o", "pero", "porque",
+    "quien", "si", "sin", "sobre", "son", "sus", "tiene", "ya",
+];
+
+/// The terms a text is searched by, in the order they stand: those of
+/// [`sequence`], without the ones a question is only asked with.
+pub fn searched(text: &str) -> Vec<String> {
+    asked(text).into_iter().map(|(term, _)| term).collect()
+}
+
+/// The terms a question asks for, each with the word it came from.
+pub fn asked(text: &str) -> Vec<(String, String)> {
+    let folded: String = text.to_lowercase().chars().map(fold).collect();
+    folded
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty() && !STOP.contains(w) && !ASKING.contains(w))
+        .map(|w| (light(w), w.to_string()))
+        .collect()
+}
+
+/// The root of a word of a question or of a text, in English and Spanish,
+/// roughly and the same on both sides: `decisiones` and `decision`,
+/// `graduated` and `graduate`, `publicada` and `publicar`.
+fn light(word: &str) -> String {
+    if !word.is_ascii() || word.len() < 4 || word.bytes().any(|b| b.is_ascii_digit()) {
+        return word.to_string();
+    }
+    let mut stem = word;
+    if let Some(one) = stem.strip_suffix("ies").filter(|s| s.len() >= 3) {
+        return format!("{one}i");
+    }
+    if let Some(one) = stem.strip_suffix('s').filter(|s| s.len() >= 3 && !s.ends_with('s')) {
+        stem = one;
+    }
+    for ending in ENDINGS {
+        if let Some(rest) = stem.strip_suffix(ending).filter(|s| s.len() >= 4) {
+            stem = rest;
+            break;
+        }
+    }
+    while stem.len() > 3 && stem.ends_with(['a', 'e', 'o']) {
+        stem = &stem[..stem.len() - 1];
+    }
+    // `planning` and `plan`, `stopped` and `stop`.
+    let b = stem.as_bytes();
+    if b.len() > 4 && b[b.len() - 1] == b[b.len() - 2] {
+        stem = &stem[..stem.len() - 1];
+    }
+    match stem.strip_suffix('y').filter(|s| s.len() >= 3) {
+        Some(rest) => format!("{rest}i"),
+        None => stem.to_string(),
+    }
+}
+
+/// What verbs and the names made of them end in, the longest first.
+const ENDINGS: &[&str] = &[
+    "acione", "acion", "ation", "iendo", "ando", "ado", "ada", "ido", "ida", "ing", "ed", "ar", "er", "ir",
+    "ly",
+];
 
 /// The terms of a text, as a set.
 pub fn terms(text: &str) -> BTreeSet<String> {
