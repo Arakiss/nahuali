@@ -75,10 +75,12 @@ nahuali learn "Agent worktrees start from the default branch, not from the branc
 ```
 
 - The rule is what to do or to know. The moment is when it matters.
-- `--when` is what that moment looks like in a command: a few words that
-  must all be there. Give it whenever you can; without it the words of the
-  moment are used, which is less exact. Repeat `--when` for other shapes of
-  the same moment.
+- `--when` is what that moment looks like in a command: two or three words
+  as the command writes them, in their order (`git push`, `i18n/es.json`).
+  Not a sentence, and not one common word: `bun` or `push` alone comes with
+  every command that has it. Give it whenever you can; without it the words
+  of the moment are used, which is less exact. Repeat `--when` for other
+  shapes of the same moment.
 - `--everywhere` when it is not about this project. `--stop` when repeating
   the mistake is costly enough that the command should be refused once.
 

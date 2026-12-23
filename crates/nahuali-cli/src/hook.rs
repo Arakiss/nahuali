@@ -254,8 +254,7 @@ fn pre_tool(
     local: &std::path::Path,
 ) -> Option<String> {
     let doing = match &given.command {
-        // What the command carries along, a script or a file's text, is not the act.
-        Some(command) => nahuali_core::words::act(command),
+        Some(command) => command.clone(),
         None => format!("{} {}", given.tool, given.file),
     };
     // Talking to the memory is nobody's moment.
@@ -264,7 +263,7 @@ fn pre_tool(
     }
     let session = given.session.clone();
     let now = Time::from_millis(env::now_ms());
-    let (said, names, stops) = {
+    let (said, names, marks, stops) = {
         let applies: Vec<_> = crate::more::told(&mind, project, &doing, false)
             .into_iter()
             .filter(|a| session.as_ref().is_none_or(|s| !a.lesson.sessions.contains(s)))
@@ -285,7 +284,8 @@ fn pre_tool(
                  If the lesson is no longer true: nahuali retire NAME \"why\".",
             );
         }
-        (said, applies.iter().map(|a| a.lesson.id.clone()).collect::<Vec<_>>(), stops)
+        let marks = applies.iter().flat_map(|a| a.because.clone()).collect::<Vec<_>>().join(", ");
+        (said, applies.iter().map(|a| a.lesson.id.clone()).collect::<Vec<_>>(), marks, stops)
     };
     let sig = Signature {
         // The tool that called says who it is; its environment may not.
@@ -302,7 +302,7 @@ fn pre_tool(
     crate::uses::count("told", names.len());
     crate::uses::count("stopped", usize::from(stops));
     // If the showing cannot be recorded, it is still shown.
-    let _ = mind.shown(sig, names, &doing, session, stops);
+    let _ = mind.shown(sig, names, &marks, session, stops);
     if stops {
         return Some(refusing(shape, said));
     }

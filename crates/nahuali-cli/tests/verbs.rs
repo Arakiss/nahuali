@@ -493,7 +493,7 @@ fn a_lesson_is_told_when_the_command_is_its_moment_once_per_session() {
 
     let asked = desk.run(&["check", "git worktree add ../side -b side"]).ok();
     assert!(asked.starts_with("1 lesson applies to this\n"), "{asked}");
-    assert!(asked.contains("matched: add, worktree"), "{asked}");
+    assert!(asked.contains("matched: worktree add"), "{asked}");
     assert_eq!(desk.run(&["check", "cargo test"]).ok(), "no lesson applies\n");
 
     let told = desk.before("s1", "git worktree add ../x");
@@ -856,6 +856,45 @@ fn the_tool_that_calls_a_hook_is_who_showed_the_lesson() {
     let events = desk.run(&["export"]).ok();
     let shown = events.lines().last().unwrap();
     assert!(shown.contains(r#""by":{"agent":"codex"}"#) && shown.contains(r#""shown""#), "{shown}");
+}
+
+#[test]
+fn what_a_command_says_is_never_kept() {
+    let desk = Desk::new("hook-secret");
+    desk.run(&["learn", "Back up first", "--moment", "before a migration", "--when", "migrate up"]).ok();
+    let secret = "DB=postgres://ada:hunter2@db.example.com ./migrate up --token s3cr3t";
+    assert!(!desk.before("s1", secret).is_null());
+    desk.run(&["check", secret]).ok();
+    let events = desk.run(&["export"]).ok();
+    assert!(events.contains(r#""doing":"migrate up""#), "the mark that brought it is kept: {events}");
+    for word in ["hunter2", "s3cr3t", "db.example.com", "--token"] {
+        assert!(!events.contains(word), "`{word}` of a command was kept: {events}");
+    }
+}
+
+#[test]
+fn looking_at_the_words_of_a_lesson_does_not_bring_it() {
+    let desk = Desk::new("looks");
+    desk.run(&["learn", "Keep both in step", "--moment", "writing a dictionary", "--when", "es.json"]).ok();
+    for looks in ["cat package.json", "rg -n audit i18n/es.json | head", "git commit -m \"es.json done\" -q"]
+    {
+        assert!(desk.before("s1", looks).is_null(), "{looks}");
+    }
+    assert!(!desk.before("s1", "sed -i s/a/b/ i18n/es.json").is_null(), "changing it does");
+}
+
+#[test]
+fn a_mark_of_one_word_is_said_to_come_often_and_the_most_told_come_first() {
+    let desk = Desk::new("told-most");
+    let one = desk.run(&["learn", "Pin the version", "--moment", "installing", "--when", "bun"]).ok();
+    assert!(one.contains("one word comes with every command that has it"), "{one}");
+    let two = desk.run(&["learn", "Say why", "--moment", "committing", "--when", "git commit"]).ok();
+    assert!(!two.contains("one word"), "{two}");
+    for session in ["s1", "s2"] {
+        assert!(!desk.before(session, "bun install").is_null());
+    }
+    let lessons = desk.run(&["lessons", "--told"]).ok();
+    assert!(lessons.find("Pin the version") < lessons.find("Say why"), "{lessons}");
 }
 
 #[test]

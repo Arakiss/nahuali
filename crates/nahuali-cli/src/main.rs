@@ -70,10 +70,11 @@ answer ASK \"TEXT\"
 
 learn \"RULE\"
   --moment \"WHEN\"             when it applies, in words: \"before spawning an agent in a worktree\"
-  --when \"WORDS\"              words that mark that moment in a command, all of them: \"worktree add\" (repeatable)
+  --when \"WORDS\"              two or three words a command has at that moment, as it writes them and in
+                              their order: \"worktree add\", \"i18n/es.json\" (repeatable)
   --everywhere                it applies to every project
   --stop                      serious enough to stop the command once, not only to be told
-  nahuali lessons             every lesson in force here
+  nahuali lessons             every lesson in force here (--told: the one told most often first)
   nahuali retire LESSON \"WHY\" it stopped being true
 
 note \"TEXT\"

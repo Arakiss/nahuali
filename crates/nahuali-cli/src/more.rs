@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use nahuali_core::{Lesson, Mind, NewLesson, NewNote, Scope, Thing, Time};
+use nahuali_core::{Doing, Lesson, Mind, NewLesson, NewNote, Scope, Thing, Time};
 use serde_json::json;
 
 use crate::remote::Remote;
@@ -39,8 +39,15 @@ pub fn learn(argv: &[String]) -> Result<String, Failure> {
         lesson.when.iter().map(|w| format!("\"{w}\"")).collect::<Vec<_>>().join(" or ")
     };
     let does = if lesson.stop { "stops the act once" } else { "is told" };
+    let often = match lesson.when.iter().find(|w| w.split_whitespace().count() == 1) {
+        Some(word) => format!(
+            "  \"{word}\": a mark of one word comes with every command that has it; \
+             two or three that only this moment has, as \"git push\", are told when they should be\n"
+        ),
+        None => String::new(),
+    };
     Ok(format!(
-        "lesson:{} · in force in {reach} · {does} when what is about to be done has {marks}\n",
+        "lesson:{} · in force in {reach} · {does} when what is about to be done has {marks}\n{often}",
         lesson.id
     ))
 }
@@ -61,8 +68,10 @@ pub struct Told<'a> {
 pub fn told<'a>(mind: &'a Mind<Remote>, project: &str, doing: &str, meaning: bool) -> Vec<Told<'a>> {
     let scope = Scope::Project(project);
     let state = mind.state();
+    // Whoever asks may ask in a sentence; a hook brings the command itself.
+    let about = if meaning { Doing::said(doing) } else { Doing::command(doing) };
     let mut told: Vec<Told<'a>> = state
-        .check(scope, doing)
+        .check(scope, &about)
         .into_iter()
         .map(|a| Told { lesson: a.lesson, because: a.because, alike: None })
         .collect();
@@ -99,7 +108,7 @@ pub fn check(argv: &[String]) -> Result<String, Failure> {
     let mut mind = open(&args)?;
     let sig = sign(&args)?;
     let now = Time::from_millis(sig.at_ms);
-    let (out, names) = {
+    let (out, names, marks) = {
         let applies = told(&mind, &sig.project, &doing, true);
         let out = if args.has("json") {
             let lessons: Vec<_> = applies
@@ -122,20 +131,25 @@ pub fn check(argv: &[String]) -> Result<String, Failure> {
             out
         };
         crate::uses::count("lessons", applies.len());
-        (out, applies.iter().map(|a| a.lesson.id.clone()).collect::<Vec<String>>())
+        let marks = applies.iter().flat_map(|a| a.because.clone()).collect::<Vec<_>>().join(", ");
+        (out, applies.iter().map(|a| a.lesson.id.clone()).collect::<Vec<String>>(), marks)
     };
-    mind.shown(sig, names, &doing, args.value("session").map(str::to_string), false)?;
+    mind.shown(sig, names, &marks, args.value("session").map(str::to_string), false)?;
     Ok(out)
 }
 
-/// `nahuali lessons`: every lesson in force here.
+/// `nahuali lessons`: every lesson in force here, the newest first or, with
+/// `--told`, the one told most often: the first to narrow or to retire.
 pub fn lessons(argv: &[String]) -> Result<String, Failure> {
-    let args = parse(argv, &[], &["all"])?;
+    let args = parse(argv, &[], &["all", "told"])?;
     let [] = words(&args, "lessons takes no words")?;
     let mind = open(&args)?;
     let project = env::project(args.value("project")).map_err(Failure::Usage)?;
     let scope = if args.has("all") { Scope::AllFrom(&project) } else { Scope::Project(&project) };
-    let lessons = mind.state().lessons(scope);
+    let mut lessons = mind.state().lessons(scope);
+    if args.has("told") {
+        lessons.sort_by_key(|l| std::cmp::Reverse(l.shown));
+    }
     if lessons.is_empty() {
         return Ok(format!("{project} · no lesson in force\n"));
     }

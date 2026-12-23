@@ -198,7 +198,7 @@ pub struct Forget {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Shown {
     pub lessons: Vec<String>,
-    /// What they were about to do.
+    /// The marks that brought them. Until 0.2.0, the start of the command.
     pub doing: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
