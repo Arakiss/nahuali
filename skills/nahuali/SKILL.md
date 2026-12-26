@@ -74,6 +74,12 @@ are the person's to give. Answer one yourself only to record what the
 person told you in conversation, and say so in the text. If the question no
 longer matters: `nahuali answer ASK "why" --withdraw`.
 
+A question asked more than a week ago will probably not be answered on the
+board. If what you know now settles it (the work was finished another way,
+the file is gone, the project was dropped), withdraw it and say why. If it
+still matters and the person is speaking with you about that work, ask them
+in one line and record what they say. Never answer it yourself.
+
 ## When something went wrong that should not happen twice
 
 ```sh

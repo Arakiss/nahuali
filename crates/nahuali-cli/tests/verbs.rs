@@ -2294,3 +2294,59 @@ fn a_doubt_comes_with_the_lesson_and_nobody_asks_for_it() {
     let after = claude(&desk, "pre-tool", "s3", doing("draw map --all"));
     assert!(after.contains("Draw the maps with painter-6.3") && !after.contains("in doubt"), "{after}");
 }
+
+#[test]
+fn a_question_nobody_answers_is_told_apart_and_doubted() {
+    let desk = Desk::new("old-asks");
+    let ago = |days: u64| {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        nahuali_core::Time(now - days * 86_400).to_string()
+    };
+    desk.run(&["update", "importer", "--line", "reads the formats"]).ok();
+    for (question, more) in [
+        ("Ship the importer behind a flag?", &["--work", "importer", "--recommends", "behind it"][..]),
+        ("May /usr/bin/atlas-cache be removed?", &[][..]),
+        ("Which logo goes on the cover?", &[][..]),
+    ] {
+        desk.run(&[&["ask", question], more].concat()).ok();
+    }
+    // The same memory, with the first two asked ten days ago.
+    let mut asked = 0;
+    let past: String = desk
+        .run(&["export"])
+        .ok()
+        .lines()
+        .map(|line| {
+            let mut event: serde_json::Value = serde_json::from_str(line).unwrap();
+            if event["what"].get("ask").is_some() {
+                asked += 1;
+                if asked < 3 {
+                    event["at"] = ago(10).into();
+                }
+            }
+            format!("{event}\n")
+        })
+        .collect();
+    let old = Desk::new("old-asks-then");
+    std::fs::create_dir_all(old.home().join("log")).unwrap();
+    std::fs::write(old.home().join("log").join("old.jsonl"), past).unwrap();
+
+    let begins = claude(&old, "session-start", "s1", serde_json::json!({}));
+    assert!(begins.contains("3 waiting on the person (2 for more than a week)"), "{begins}");
+    let (recent, late) = begins.split_once("ASKED MORE THAN A WEEK AGO").expect("a part of its own");
+    assert!(recent.contains("Which logo") && !recent.contains("behind a flag"), "{begins}");
+    assert!(late.contains("/usr/bin/atlas-cache is not on this machine"), "{late}");
+    assert!(!late.contains("recommends"), "one line each: {late}");
+    assert!(old.run(&["status"]).ok().contains("recommends behind it"), "whole when asked for");
+
+    // Whoever finishes the work is told of the question it held.
+    let done = old.run(&["update", "importer", "--status", "done"]).ok();
+    assert!(done.contains("still waits on the person for it: Ship the importer"), "{done}");
+    let found = old.run(&["dream"]).ok();
+    assert!(found.contains("2 questions have waited on the person"), "{found}");
+    assert!(found.contains("the work it holds, importer, is finished"), "{found}");
+
+    let name = done.split("ask:").nth(1).unwrap().split_whitespace().next().unwrap().to_string();
+    old.run(&["answer", &name, "it went out without one", "--withdraw"]).ok();
+    assert!(old.run(&["dream"]).ok().contains("1 question has waited"));
+}

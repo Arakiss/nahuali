@@ -6,6 +6,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+A question nobody answers does not wait for ever in silence.
+
+### Added
+
+- **status:** questions that have waited for more than a week are told apart,
+  with any sign that they no longer matter: the work they held is finished, or a
+  path they name is gone. At the start of a session each takes one line
+- **update:** finishing a piece of work names the questions it held, to who knows
+  what became of them
+- **dream:** finds the questions nobody answered, the doubtful ones first. In a
+  month of real work 21 of 31 open ones had waited for more than a week, and two
+  of those showed such a sign. With nine of them in one project, what a session
+  reads when it starts is a quarter shorter
+
 ## [0.10.0] - 2026-12-26
 
 Nobody has to ask the memory to dream.

@@ -2,6 +2,7 @@
 //! who said each thing, how sure they were and as of when. Written for an
 //! agent to read at the start of its work, and short enough for a person.
 
+use nahuali_core::state::LONG_WAIT;
 use nahuali_core::{
     Actor, Answer, Ask, Closed, Lesson, Marks, Scope, Standing, State, Status, Thing, Time, Work,
 };
@@ -84,7 +85,7 @@ impl Report<'_> {
 
     pub fn text(&self) -> String {
         let (works, decided) = (self.works(), self.decided());
-        self.board(&works, &decided, (0, 0))
+        self.board(&works, &decided, (0, 0), false)
     }
 
     /// What a session is shown when it starts: every open ask, and only as
@@ -125,7 +126,7 @@ impl Report<'_> {
         open.retain(|w| kept.contains(&w.slug.as_str()));
         let told = decided.len().min(budget.decided);
         let mut out =
-            self.board(&open, &decided[..told], (all + quiet.len() - open.len(), decided.len() - told));
+            self.board(&open, &decided[..told], (all + quiet.len() - open.len(), decided.len() - told), true);
         let count = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
         let mut left = Vec::new();
         if all > open.len() {
@@ -190,9 +191,12 @@ impl Report<'_> {
     }
 
     /// The board, with `works` and `decided` as what is shown of them and
-    /// `hidden` as how many of each are left out but still counted.
-    fn board(&self, works: &[&Work], decided: &[&Ask], hidden: (usize, usize)) -> String {
+    /// `hidden` as how many of each are left out but still counted. In `short`,
+    /// what has waited long takes one line.
+    fn board(&self, works: &[&Work], decided: &[&Ask], hidden: (usize, usize), short: bool) -> String {
         let asks = self.asks();
+        let (old, recent): (Vec<&Ask>, Vec<&Ask>) =
+            asks.iter().partition(|a| a.marks.at.until(self.now) >= LONG_WAIT);
         let whose = if self.wide() { "every project" } else { self.project };
         let mut out = String::new();
         let lessons = self.state.lessons(self.scope).len();
@@ -208,34 +212,34 @@ impl Report<'_> {
             out.push_str(&format!("{whose} · {held}\n"));
         } else {
             out.push_str(&format!(
-                "{whose} · {} waiting on the person · {}{learned}\n",
+                "{whose} · {} waiting on the person{} · {}{learned}\n",
                 asks.len(),
+                match old.len() {
+                    0 => String::new(),
+                    n => format!(" ({n} for more than a week)"),
+                },
                 count(works.len() + hidden.0, "piece of work", "pieces of work")
             ));
         }
-        if !asks.is_empty() {
+        if !recent.is_empty() {
             out.push_str("\nWAITING ON THE PERSON\n");
-            for ask in &asks {
-                let name = format!("{}ask:{}", self.place(&ask.marks), ask.id);
-                let pad = " ".repeat(name.chars().count() + 4);
-                out.push_str(&format!("  {name}  {}\n", start(&ask.question, SHOWN)));
-                let mut about = Vec::new();
-                if let Some(blocks) = &ask.blocks {
-                    about.push(format!("blocks {}", start(blocks, GLANCE)));
+            out.extend(recent.iter().map(|ask| self.ask_block(ask)));
+        }
+        if !old.is_empty() {
+            out.push_str(
+                "\nASKED MORE THAN A WEEK AGO (if what you know settles one or it no longer matters: \
+                 nahuali answer ASK \"WHY\" --withdraw)\n",
+            );
+            for ask in &old {
+                if short {
+                    let mut about = vec![ask.marks.at.ago(self.now)];
+                    about.extend(crate::dream::moot(self.state, ask));
+                    let name = format!("{}ask:{}", self.place(&ask.marks), ask.id);
+                    let about = about.join(" · ");
+                    out.push_str(&format!("  {name}  {} · {about}\n", start(&ask.question, OLD)));
+                } else {
+                    out.push_str(&self.ask_block(ask));
                 }
-                if let Some(work) = &ask.work {
-                    about.push(format!("holds {work}"));
-                }
-                if let Some(to) = ask.to.as_deref().filter(|to| *to != self.me) {
-                    about.push(format!("for {to}"));
-                }
-                if let Some(recommends) = &ask.recommends {
-                    about.push(format!("recommends {}", start(recommends, SHOWN)));
-                }
-                if !about.is_empty() {
-                    out.push_str(&format!("{pad}{}\n", about.join(" · ")));
-                }
-                out.push_str(&format!("{pad}asked by {}\n", self.said(&ask.marks)));
             }
         }
         out.push_str(&self.works_text(works));
@@ -270,6 +274,35 @@ impl Report<'_> {
                 lines(self.newer)
             ));
         }
+        out
+    }
+
+    /// One question, with all that is known of it.
+    fn ask_block(&self, ask: &Ask) -> String {
+        let name = format!("{}ask:{}", self.place(&ask.marks), ask.id);
+        let pad = " ".repeat(name.chars().count() + 4);
+        let mut out = format!("  {name}  {}\n", start(&ask.question, SHOWN));
+        let mut about = Vec::new();
+        if let Some(blocks) = &ask.blocks {
+            about.push(format!("blocks {}", start(blocks, GLANCE)));
+        }
+        if let Some(work) = &ask.work {
+            about.push(format!("holds {work}"));
+        }
+        if let Some(to) = ask.to.as_deref().filter(|to| *to != self.me) {
+            about.push(format!("for {to}"));
+        }
+        if let Some(recommends) = &ask.recommends {
+            about.push(format!("recommends {}", start(recommends, SHOWN)));
+        }
+        if !about.is_empty() {
+            out.push_str(&format!("{pad}{}\n", about.join(" · ")));
+        }
+        let moot = crate::dream::moot(self.state, ask);
+        if !moot.is_empty() {
+            out.push_str(&format!("{pad}in doubt: {}\n", moot.join(" · ")));
+        }
+        out.push_str(&format!("{pad}asked by {}\n", self.said(&ask.marks)));
         out
     }
 
@@ -417,6 +450,8 @@ fn lines(n: usize) -> String {
 const SHOWN: usize = 280;
 /// And where each has only a line.
 const GLANCE: usize = 100;
+/// How much of a question that has waited long is shown at the start.
+const OLD: usize = 160;
 
 /// The start of a text, cut between words, when it is longer than fits.
 fn start(text: &str, shown: usize) -> std::borrow::Cow<'_, str> {

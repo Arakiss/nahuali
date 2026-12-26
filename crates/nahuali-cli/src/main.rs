@@ -351,7 +351,19 @@ fn update(argv: &[String]) -> Result<String, Failure> {
         )),
         e => e.into(),
     })?;
-    Ok(format!("{}\n{whereabouts}", text::work_line(mind.state(), &work)))
+    let mut waiting = String::new();
+    // Finished with its question open: this is who knows what became of it.
+    if work.status == Status::Done {
+        for ask in mind.state().asks_on(&work.marks.project, &work.slug) {
+            waiting.push_str(&format!(
+                "  ask:{0} still waits on the person for it: {1}\n    \
+                 if they told you: nahuali answer {0} \"WHAT THEY SAID\" · \
+                 if it no longer matters: nahuali answer {0} \"WHY\" --withdraw\n",
+                ask.id, ask.question
+            ));
+        }
+    }
+    Ok(format!("{}\n{waiting}{whereabouts}", text::work_line(mind.state(), &work)))
 }
 
 /// The name of a piece of work, given alone or as the board shows it when it
