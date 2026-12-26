@@ -17,7 +17,7 @@ image = { version = "0.25.10", default-features = false, features = ["png"] }
 nahuali-view = { version = "0.11.0", path = "../nahuali-view" }
 palette = "0.7.7"
 ratatui = "0.30.2"
-ratatui-image = { version = "11.1.0", default-features = false }
+ratatui-image = { version = "12.0.0", default-features = false }
 rust-embed = { version = "8.13.0", features = ["debug-embed", "include-exclude"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
