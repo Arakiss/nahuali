@@ -2,6 +2,10 @@
 //! out of date or said twice, paths that are gone, failures nobody has
 //! learned from, work nobody touches.
 //!
+//! Nobody has to ask for it. What is in doubt about a lesson goes with the
+//! lesson when it is told ([`doubts`]), which is when it can do harm and when
+//! someone is there who can check it.
+//!
 //! It changes nothing. Each finding comes with what it was seen in and the
 //! command that settles it, for an agent or a person to judge. A memory that
 //! rewrites itself can put a wrong thing where a right one was, and nobody is
@@ -10,7 +14,7 @@
 //! What was judged right as it is stays judged, on this machine, in
 //! `<home>/local/dreams`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 
@@ -91,13 +95,13 @@ pub fn all(mind: &Mind<Remote>, local: &Path, project: &str, scope: Scope<'_>, n
     let lessons = state.lessons(scope);
     let mut found = Vec::new();
     let mut spoken: BTreeSet<String> = BTreeSet::new();
-    for pair in dream::outgrown(&lessons) {
-        let (Some(older), Some(newer)) = (state.lesson(&pair.older), state.lesson(&pair.newer)) else {
+    for (pair, older, newer) in outgrown(state, project) {
+        if !scope.reaches(&older.marks, older.everywhere) {
             continue;
-        };
+        }
         spoken.extend([older.id.clone(), newer.id.clone()]);
         found.push(Dream::new(
-            "out of date",
+            OUT_OF_DATE,
             vec![older.id.clone(), newer.id.clone()],
             vec![
                 format!("one lesson names {}, and a later one {}", pair.was, pair.is),
@@ -113,6 +117,73 @@ pub fn all(mind: &Mind<Remote>, local: &Path, project: &str, scope: Scope<'_>, n
     found.extend(quiet(state, scope, now));
     let settled = settled(local);
     found.retain(|dream| !settled.contains(&dream.name));
+    found
+}
+
+const OUT_OF_DATE: &str = "out of date";
+const PATH_GONE: &str = "a path is gone";
+/// How much of the later lesson goes with the one in doubt.
+const LATER: usize = 300;
+
+/// The lessons a later one leaves in doubt, with it. One for every project is
+/// answered by what any of them learned later, if it is not private.
+fn outgrown<'a>(state: &'a State, project: &str) -> Vec<(dream::Outgrown, &'a Lesson, &'a Lesson)> {
+    let lessons = state.lessons(Scope::AllFrom(project));
+    let both = |pair: dream::Outgrown| {
+        let (older, newer) = (state.lesson(&pair.older)?, state.lesson(&pair.newer)?);
+        Some((pair, older, newer))
+    };
+    dream::outgrown(&lessons).into_iter().filter_map(both).collect()
+}
+
+/// What is in doubt about the lessons that are going to be told, by lesson:
+/// it is said with each, to who can see now which is true.
+pub fn doubts(
+    state: &State,
+    local: &Path,
+    project: &str,
+    telling: &[&Lesson],
+    now: Time,
+) -> BTreeMap<String, Vec<String>> {
+    let mut found: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    if telling.is_empty() {
+        return found;
+    }
+    let settled = settled(local);
+    let mut add = |lesson: &Lesson, dream: &Dream, said: Vec<String>| {
+        if !settled.contains(&dream.name) {
+            let lines = found.entry(lesson.id.clone()).or_default();
+            lines.extend(said);
+            lines.push(format!("  right as it is: nahuali dream --fine {}", dream.name));
+        }
+    };
+    for (pair, older, newer) in outgrown(state, project) {
+        if !telling.iter().any(|l| l.id == older.id) {
+            continue;
+        }
+        let dream = Dream::new(OUT_OF_DATE, vec![older.id.clone(), newer.id.clone()], Vec::new());
+        let said = vec![
+            format!("in doubt: it names {}, and a later lesson {}", pair.was, pair.is),
+            format!(
+                "  lesson:{} · {} · {}: {}",
+                newer.id,
+                newer.marks.project,
+                newer.marks.at.ago(now),
+                cut(&newer.rule, LATER)
+            ),
+            format!("  once you have seen which is true: {}", instead(&[older, newer])),
+        ];
+        add(older, &dream, said);
+    }
+    for dream in gone(telling, project, now) {
+        let Some(lesson) = telling.iter().find(|l| l.id == dream.about[0]) else { continue };
+        let said = vec![
+            format!("in doubt: {} is not on this machine", dream.about[1..].join(" and ")),
+            format!("  once you have seen what is true: {}", instead(&[lesson])),
+        ];
+        add(lesson, &dream, said);
+    }
+    crate::uses::count("doubts", found.len());
     found
 }
 
@@ -137,7 +208,7 @@ fn gone(lessons: &[&Lesson], project: &str, now: Time) -> Vec<Dream> {
         let mut about = vec![lesson.id.clone()];
         about.extend(paths.clone());
         found.push(Dream::new(
-            "a path is gone",
+            PATH_GONE,
             about,
             vec![
                 format!("a lesson names {}, which is not on this machine", paths.join(" and ")),

@@ -524,7 +524,13 @@ pub fn failing(state: &State, scope: Scope<'_>, known: &[crate::heard::Known], w
 
 /// A lesson as it is shown to someone about to act: the rule, its moment,
 /// and what brought it: the words it matched, or how alike it is in meaning.
-pub fn lesson_block(lesson: &Lesson, because: &[String], alike: Option<f64>, now: Time) -> String {
+pub fn lesson_block(
+    lesson: &Lesson,
+    because: &[String],
+    alike: Option<f64>,
+    doubts: Option<&Vec<String>>,
+    now: Time,
+) -> String {
     let name = format!("lesson:{}", lesson.id);
     let pad = " ".repeat(name.chars().count() + 4);
     let mut out = format!("  {name}  {}\n{pad}when: {}\n", lesson.rule, lesson.moment);
@@ -548,6 +554,9 @@ pub fn lesson_block(lesson: &Lesson, because: &[String], alike: Option<f64>, now
         marks.push("stops the act once".to_string());
     }
     out.push_str(&format!("{pad}{}\n", marks.join(" · ")));
+    for doubt in doubts.into_iter().flatten() {
+        out.push_str(&format!("{pad}{doubt}\n"));
+    }
     out
 }
 

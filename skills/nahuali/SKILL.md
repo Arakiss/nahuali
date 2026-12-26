@@ -120,6 +120,13 @@ a command is refused with a lesson, read it; if you still mean the command,
 run it again. If a lesson is no longer true: `nahuali retire NAME "why"`, or
 `nahuali learn "WHAT IS TRUE NOW" --replaces NAME`.
 
+## When a lesson comes in doubt
+
+A lesson can come with `in doubt:` under it: a later one names another
+version, or a path in it is not on this machine. Do not follow it as it is.
+See which is true, as part of what you are doing, and leave it settled with
+the command it gives, so the next agent does not meet the same doubt.
+
 ## When the memory says something has to be put right
 
 ```sh

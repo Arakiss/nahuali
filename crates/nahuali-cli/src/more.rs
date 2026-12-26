@@ -157,6 +157,9 @@ pub fn check(argv: &[String]) -> Result<String, Failure> {
     let now = Time::from_millis(sig.at_ms);
     let (out, names, marks) = {
         let applies = told(&mind, &sig.project, &doing, true);
+        let local = env::home(args.value("home")).map_err(Failure::Usage)?.join("local");
+        let telling: Vec<_> = applies.iter().map(|a| a.lesson).collect();
+        let doubts = crate::dream::doubts(mind.state(), &local, &sig.project, &telling, now);
         let out = if args.has("json") {
             let lessons: Vec<_> = applies
                 .iter()
@@ -164,6 +167,7 @@ pub fn check(argv: &[String]) -> Result<String, Failure> {
                     json!({
                         "lesson": a.lesson.id, "rule": a.lesson.rule, "moment": a.lesson.moment, "stop": a.lesson.stop,
                         "because": a.because, "alike": a.alike, "shown": a.lesson.shown,
+                        "doubts": doubts.get(&a.lesson.id),
                     })
                 })
                 .collect();
@@ -173,7 +177,13 @@ pub fn check(argv: &[String]) -> Result<String, Failure> {
         } else {
             let mut out = format!("{} to this\n", count(applies.len(), "lesson applies", "lessons apply"));
             for a in &applies {
-                out.push_str(&text::lesson_block(a.lesson, &a.because, a.alike, now));
+                out.push_str(&text::lesson_block(
+                    a.lesson,
+                    &a.because,
+                    a.alike,
+                    doubts.get(&a.lesson.id),
+                    now,
+                ));
             }
             out
         };
@@ -203,7 +213,7 @@ pub fn lessons(argv: &[String]) -> Result<String, Failure> {
     let now = Time::from_millis(env::now_ms());
     let mut out = format!("{project} · {} in force\n", count(lessons.len(), "lesson", "lessons"));
     for lesson in lessons {
-        out.push_str(&text::lesson_block(lesson, &[], None, now));
+        out.push_str(&text::lesson_block(lesson, &[], None, None, now));
     }
     Ok(out)
 }
@@ -382,7 +392,7 @@ fn gone(state: &nahuali_core::State, name: &str, project: &str, now: Time) -> Op
         && let Some((why, marks)) = &lesson.retired
         && scope.reaches(&lesson.marks, lesson.everywhere)
     {
-        let block = text::lesson_block(lesson, &[], None, now);
+        let block = text::lesson_block(lesson, &[], None, None, now);
         return Some(format!("{block}  no longer told: {why} · {}\n", text::said(marks, now)));
     }
     let note = state.find_note(name).ok()?;

@@ -47,6 +47,12 @@ fn versions(text: &str) -> BTreeMap<String, BTreeSet<String>> {
     found
 }
 
+/// Whether what one lesson says can answer another: they are heard in the same
+/// place. Two projects may well use two versions of one thing.
+fn meets(older: &Lesson, newer: &Lesson) -> bool {
+    older.everywhere || newer.everywhere || older.marks.project == newer.marks.project
+}
+
 /// The lessons that name a version a later lesson names with another number,
 /// and no other lesson of its own time: what was told most comes first.
 pub fn outgrown(lessons: &[&Lesson]) -> Vec<Outgrown> {
@@ -56,7 +62,8 @@ pub fn outgrown(lessons: &[&Lesson]) -> Vec<Outgrown> {
     for (i, (older, had)) in by_age.iter().enumerate() {
         for (shape, was) in had {
             // The last that speaks of it says how it is now.
-            let last = by_age[i + 1..].iter().rev().find_map(|(l, has)| Some((*l, has.get(shape)?)));
+            let later = by_age[i + 1..].iter().rev().filter(|(l, _)| meets(older, l));
+            let last = later.into_iter().find_map(|(l, has)| Some((*l, has.get(shape)?)));
             let Some((newer, has)) = last else { continue };
             let Some(is) = has.difference(was).next() else { continue };
             let was = was.iter().next().expect("a shape has a word").clone();
@@ -206,6 +213,13 @@ mod tests {
         assert!(outgrown(&[&old, &same]).is_empty(), "the same number");
         let other = lesson("other", 12, "sculptor-6.3-pro needs a mesh");
         assert!(outgrown(&[&old, &other]).is_empty(), "another name");
+
+        let mut away = lesson("away", 14, "painter-6.4-pro is what we use");
+        away.marks.project = "borealis".into();
+        assert!(outgrown(&[&old, &away]).is_empty(), "another project may use another one");
+        let mut wide = old.clone();
+        wide.everywhere = true;
+        assert_eq!(outgrown(&[&wide, &away]).len(), 1, "what is for all of them is in doubt in all");
     }
 
     #[test]
