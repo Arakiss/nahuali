@@ -358,7 +358,8 @@ fn just_failed(
     let now = Time::from_millis(env::now_ms());
     let failed = heard::listen(local, agent, project, now);
     let compacted = since_compacted(local, agent.name());
-    let after = after_failure(&mind, project, &failed, &|l| is_new(l, Some(agent.name()), compacted), now);
+    let after =
+        after_failure(&mind, project, local, &failed, &|l| is_new(l, Some(agent.name()), compacted), now);
     if !after.lessons.is_empty() {
         crate::uses::count("told", after.lessons.len());
         let _ = mind.shown(
@@ -404,6 +405,7 @@ struct After {
 fn after_failure(
     mind: &Mind<Remote>,
     project: &str,
+    local: &Path,
     failed: &[heard::Failed],
     new: &dyn Fn(&Lesson) -> bool,
     now: Time,
@@ -417,8 +419,9 @@ fn after_failure(
     }
     if !after.is_empty() {
         let mut said = "nahuali · learned before, about what has just failed\n".to_string();
+        let doubts = crate::dream::doubts(mind.state(), local, project, &after, now);
         for lesson in &after {
-            said.push_str(&text::lesson_block(lesson, &[], None, now));
+            said.push_str(&text::lesson_block(lesson, &[], None, doubts.get(&lesson.id), now));
         }
         return After { said, lessons: after.iter().map(|l| l.id.clone()).collect() };
     }
@@ -426,9 +429,15 @@ fn after_failure(
         return After::default();
     };
     crate::uses::count("again", 1);
+    // What one of them did next and worked, from its own record.
+    let past = heard::got_past(local, project, &failed.sign, now, 1).pop();
+    crate::uses::count("past", usize::from(past.is_some()));
+    let past = past.map_or_else(String::new, |(tried, then)| {
+        format!("\n  one of them got past it\n    failed: {tried}\n    worked: {then}\n ")
+    });
     let said = format!(
         "nahuali · what has just failed also stopped {} other agents in the last 7 days, and nobody left \
-         how to avoid it: \"{}\". If you find out: nahuali learn \"WHAT TO DO INSTEAD\" --fails \"WORDS OF \
+         how to avoid it: \"{}\".{past} If you find out: nahuali learn \"WHAT TO DO INSTEAD\" --fails \"WORDS OF \
          THE ERROR\" (--everywhere if it is not about this project)\n",
         failed.agents, failed.sign
     );
@@ -459,7 +468,7 @@ fn pre_tool(
     let compacted = told_to.as_deref().map_or(Time(0), |who| since_compacted(local, who));
     let new = |lesson: &Lesson| is_new(lesson, told_to.as_deref(), compacted);
     let (said, names, marks, stops) = {
-        let After { said: before, lessons: after } = after_failure(&mind, project, &failed, &new, now);
+        let After { said: before, lessons: after } = after_failure(&mind, project, local, &failed, &new, now);
         let applies: Vec<_> = crate::more::told(&mind, project, &doing, false)
             .into_iter()
             .filter(|a| new(a.lesson) && !after.contains(&a.lesson.id))
@@ -475,8 +484,11 @@ fn pre_tool(
             said.push_str(heard::LEARNED);
             said.push_str(", and it applies to what you are about to do\n");
         }
+        let telling: Vec<&Lesson> = applies.iter().map(|a| a.lesson).collect();
+        let doubts = crate::dream::doubts(mind.state(), local, project, &telling, now);
         for a in &applies {
-            said.push_str(&text::lesson_block(a.lesson, &a.because, a.alike, now));
+            let doubts = doubts.get(&a.lesson.id);
+            said.push_str(&text::lesson_block(a.lesson, &a.because, a.alike, doubts, now));
         }
         if stops {
             said.push_str(

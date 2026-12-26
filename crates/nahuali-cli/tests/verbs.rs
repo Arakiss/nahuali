@@ -2212,6 +2212,15 @@ fn a_dream_shows_how_others_got_past_a_failure_and_is_named_once_a_day() {
         std::fs::write(&record, text).unwrap();
         claude(&desk, "pre-tool", session, none.clone());
     }
+    // Whoever fails the same way is told what worked, without asking.
+    let record = desk.root.join("records").join("s9.jsonl");
+    std::fs::write(&record, "").unwrap();
+    claude(&desk, "pre-tool", "s9", none.clone());
+    record_failure(&record, "t1", "(eval):1: command not found: timeout");
+    let said = claude(&desk, "pre-tool", "s9", none.clone());
+    assert!(said.contains("one of them got past it"), "{said}");
+    assert!(said.contains("worked: bin/build --all maps"), "{said}");
+
     let begins = claude(&desk, "session-start", "s4", none.clone());
     assert!(begins.contains("may have to be put right (nobody learned)"), "{begins}");
     let again = claude(&desk, "session-start", "s5", none);
@@ -2219,7 +2228,7 @@ fn a_dream_shows_how_others_got_past_a_failure_and_is_named_once_a_day() {
 
     let found = desk.run(&["dream"]).ok();
     assert!(
-        found.contains("3 agents ran into this") && found.contains("failed: timeout 60 bin/build"),
+        found.contains("4 agents ran into this") && found.contains("failed: timeout 60 bin/build"),
         "{found}"
     );
     assert!(found.contains("worked: bin/build --all maps"), "{found}");
@@ -2247,4 +2256,41 @@ fn a_mark_no_command_has_does_not_hide_a_lesson() {
     std::fs::write(old.home().join("log").join("old.jsonl"), format!("{event}\n")).unwrap();
     let begins = claude(&old, "session-start", "s1", serde_json::json!({}));
     assert!(begins.contains("lesson:w0rds1  before writing for people"), "{begins}");
+}
+
+#[test]
+fn a_doubt_comes_with_the_lesson_and_nobody_asks_for_it() {
+    let desk = Desk::new("doubts");
+    let (old, _) =
+        learned(&desk, &["learn", "Draw the maps with painter-6.2", "--when", "draw map", "--everywhere"]);
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    // Learned on another project: the old one is told here all the same.
+    let (new, _) = learned(
+        &desk,
+        &["learn", "painter-6.3 took its place", "--when", "paint now", "--project", "borealis"],
+    );
+    let (lost, _) = learned(&desk, &["learn", "Check it with /usr/bin/atlas-check.sh", "--when", "send map"]);
+
+    let doing = |command: &str| serde_json::json!({ "tool_input": { "command": command } });
+    let before = claude(&desk, "pre-tool", "s1", doing("draw map --all"));
+    assert!(before.contains("in doubt: it names painter-6.2, and a later lesson painter-6.3"), "{before}");
+    assert!(before.contains("painter-6.3 took its place"), "what the later one says: {before}");
+    assert!(before.contains(&format!("--replaces {old} --replaces {new}")), "{before}");
+    let gone = claude(&desk, "pre-tool", "s1", doing("send map"));
+    assert!(gone.contains("in doubt: /usr/bin/atlas-check.sh is not on this machine"), "{gone}");
+    assert!(desk.run(&["check", "draw map"]).ok().contains("in doubt: it names painter-6.2"));
+
+    let usage = desk.run(&["usage"]).ok();
+    assert!(usage.contains("told 2 lessons · 2 of them in doubt"), "{usage}");
+
+    // Judged right as it is, it is told with no doubt.
+    let name = gone.split("--fine ").nth(1).unwrap().split_whitespace().next().unwrap().to_string();
+    desk.run(&["dream", "--fine", &name]).ok();
+    let sure = claude(&desk, "pre-tool", "s2", doing("send map"));
+    assert!(sure.contains(&lost) && !sure.contains("in doubt"), "{sure}");
+
+    // The command it gave settles it.
+    desk.run(&["learn", "Draw the maps with painter-6.3", "--replaces", &old, "--replaces", &new]).ok();
+    let after = claude(&desk, "pre-tool", "s3", doing("draw map --all"));
+    assert!(after.contains("Draw the maps with painter-6.3") && !after.contains("in doubt"), "{after}");
 }

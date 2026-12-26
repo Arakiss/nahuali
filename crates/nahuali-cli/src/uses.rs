@@ -238,8 +238,12 @@ fn record(call: Call<'_>, result: &Result<String, Failure>) {
     }
     line.insert("ms".into(), json!(call.took.as_millis() as u64));
     ending(&mut line, result, call.typed);
-    let mut counts: Map<String, Value> =
-        measure.counts.into_iter().map(|(k, n)| (k.into(), json!(n))).collect();
+    // Counted twice in one call, it is both together.
+    let mut sums: BTreeMap<&str, u64> = BTreeMap::new();
+    for (name, n) in measure.counts {
+        *sums.entry(name).or_default() += n;
+    }
+    let mut counts: Map<String, Value> = sums.into_iter().map(|(k, n)| (k.into(), json!(n))).collect();
     if call.surface == "hook"
         && let Ok(out) = result
     {
@@ -444,6 +448,10 @@ struct Hook {
     ms: Vec<u64>,
     said: u64,
     told: u64,
+    /// Lessons told with a doubt.
+    doubts: u64,
+    /// Failures told with what worked for another.
+    past: u64,
     stopped: u64,
 }
 
@@ -494,6 +502,8 @@ impl Tally {
                 hook.ms.push(ms);
                 hook.said += n(line, "/counts/said");
                 hook.told += n(line, "/counts/told");
+                hook.doubts += n(line, "/counts/doubts");
+                hook.past += n(line, "/counts/past");
                 hook.stopped += n(line, "/counts/stopped");
                 continue;
             }
@@ -635,6 +645,16 @@ impl Tally {
                 if h.told > 0 {
                     parts.push(format!("told {} lesson{}", h.told, if h.told == 1 { "" } else { "s" }));
                 }
+                if h.doubts > 0 {
+                    parts.push(format!("{} of them in doubt", h.doubts));
+                }
+                if h.past > 0 {
+                    parts.push(format!(
+                        "what worked for another {} time{}",
+                        h.past,
+                        if h.past == 1 { "" } else { "s" }
+                    ));
+                }
                 if h.stopped > 0 {
                     parts.push(format!(
                         "stopped {} command{}",
@@ -678,6 +698,7 @@ impl Tally {
                 let value = json!({
                     "runs": h.runs, "p50_ms": rank(&h.ms, 0.5), "p95_ms": rank(&h.ms, 0.95),
                     "said": h.said, "told": h.told, "stopped": h.stopped,
+                    "doubts": h.doubts, "past": h.past,
                 });
                 (kind.clone(), value)
             })

@@ -6,6 +6,26 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+Nobody has to ask the memory to dream.
+
+### Added
+
+- **hooks:** a lesson that is out of date, or that names a path that is gone, is
+  told with that doubt, what the later lesson says and the command that settles
+  it. It comes before the command it is about, to the agent that can check it,
+  also when the later lesson was learned on another project. `nahuali check`
+  shows it too
+- **failures:** when a command fails as it did to three other agents and no
+  lesson is about it, what one of them ran next and worked is shown there and
+  then
+- **usage:** how many lessons were told in doubt, and how many failures with what
+  worked for another
+
+### Fixed
+
+- **dream:** two projects that use two versions of one thing are no longer taken
+  for one lesson out of date
+
 ## [0.9.0] - 2026-12-23
 
 The memory goes over what it holds, and does not rewrite itself.

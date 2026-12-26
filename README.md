@@ -203,7 +203,20 @@ When Claude Code compacts a long conversation, the agent forgets what it was tol
 
 ### It dreams, and does not rewrite itself
 
-What is held goes out of date, and says the same thing twice. Other memories have a model go over them and write them again. Nahuali goes over what it holds and shows what it doubts, with its evidence and the command that settles it. An agent or you decide.
+What is held goes out of date, and says the same thing twice. Other memories have a model go over them and write them again. Nahuali goes over what it holds and shows what it doubts, with its evidence and the command that settles it.
+
+Nobody has to ask for it. With the hooks, a doubt comes with the lesson it is about, before the command, to the agent that is there and can check it:
+
+```text
+  lesson:mvtqzj  Draw the maps with painter-6.2, never by hand
+                 when: before drawing a map
+                 in doubt: it names painter-6.2, and a later lesson painter-6.3
+                   lesson:c4k8wd · atlas · 9 d ago: painter-6.3 took the place of painter-6.2
+                   once you have seen which is true: nahuali learn "…" --replaces mvtqzj --replaces c4k8wd
+                   right as it is: nahuali dream --fine n0da7t
+```
+
+And when a command fails as it did to three other agents, the next thing read is what one of them ran that worked. To see all the doubts at once:
 
 ```sh
 nahuali dream
@@ -236,7 +249,7 @@ NOBODY LEARNED  dream:h2x9rs
 | Failures nobody learned from | They keep stopping agents and no lesson is about them. What those who got past them ran is read from their own records at that moment, with passwords and keys left out, and is not kept |
 | Work left behind | It was moving and has had no word for 14 days |
 
-It runs when someone asks. With the hooks, whoever starts first each day on a project is told in one line that there is something to put right. `--fine NAME` leaves something as it is for good, `--all` looks at every project. Nothing is lost by settling: a lesson that was replaced can still be read with `nahuali show`.
+The first two that can mislead, a version and a path, come with their lesson. For the rest, whoever starts first each day on a project is told in one line that there is something to put right. `--fine NAME` leaves something as it is for good, `--all` looks at every project. Nothing is lost by settling: a lesson that was replaced can still be read with `nahuali show`.
 
 On a copy of a real memory, over the 136 lessons one project hears, an agent that was told nothing but to run it settled its six findings in one go: 14 lessons became 6, one of them had been sending agents to a model out of use, and two contradicted each other.
 
