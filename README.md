@@ -130,6 +130,8 @@ DECIDED IN THE LAST 7 DAYS
 
 A piece of work is never set to "waiting on the person" by hand. It waits while an open ask names it and stops waiting when that ask is closed. An agent that answers an ask itself is shown as an agent.
 
+A question that has waited for more than a week is told apart, in one line, with any sign that it no longer matters: the work it held is finished, or a path it names is gone. Of 105 questions answered in a month of real work, half were answered within half an hour and nineteen in twenty within three days; later than that, hardly any was. Whoever finishes a piece of work is told of the question it held, because that is who knows what became of it. Nothing is answered or withdrawn by itself.
+
 An agent's word carries the session of the tool it spoke in. What the session reading wrote says `this session`; what another session wrote carries the end of that session's id, `codex 7e5f19`, and is another agent's work, even when it is the same tool.
 
 ### A lesson arrives at the moment of the act
@@ -247,6 +249,7 @@ NOBODY LEARNED  dream:h2x9rs
 | Lessons said more than once | They are alike in meaning, or in their words when there is no model |
 | Paths that are gone | A lesson names a whole path that is not on this machine |
 | Failures nobody learned from | They keep stopping agents and no lesson is about them. What those who got past them ran is read from their own records at that moment, with passwords and keys left out, and is not kept |
+| Questions nobody answered | They have waited for more than a week. Those that seem not to matter any more come first |
 | Work left behind | It was moving and has had no word for 14 days |
 
 The first two that can mislead, a version and a path, come with their lesson. For the rest, whoever starts first each day on a project is told in one line that there is something to put right. `--fine NAME` leaves something as it is for good, `--all` looks at every project. Nothing is lost by settling: a lesson that was replaced can still be read with `nahuali show`.

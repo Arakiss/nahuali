@@ -18,8 +18,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 
-use nahuali_core::state::QUIET_AFTER;
-use nahuali_core::{Lesson, Mind, Scope, Standing, State, Time, dream, id};
+use nahuali_core::state::{Ask, LONG_WAIT, QUIET_AFTER};
+use nahuali_core::{Lesson, Mind, Scope, Standing, State, Status, Time, dream, id};
 use serde_json::json;
 
 use crate::remote::Remote;
@@ -114,6 +114,7 @@ pub fn all(mind: &Mind<Remote>, local: &Path, project: &str, scope: Scope<'_>, n
     found.extend(gone(&lessons, project, now));
     found.extend(alike(mind, &lessons, scope, project, &spoken, now));
     found.extend(unlearned(state, local, project, now));
+    found.extend(unanswered(state, scope, now));
     found.extend(quiet(state, scope, now));
     let settled = settled(local);
     found.retain(|dream| !settled.contains(&dream.name));
@@ -122,6 +123,8 @@ pub fn all(mind: &Mind<Remote>, local: &Path, project: &str, scope: Scope<'_>, n
 
 const OUT_OF_DATE: &str = "out of date";
 const PATH_GONE: &str = "a path is gone";
+const UNANSWERED: &str = "nobody answered";
+const LEFT_BEHIND: &str = "left behind";
 /// How much of the later lesson goes with the one in doubt.
 const LATER: usize = 300;
 
@@ -187,21 +190,70 @@ pub fn doubts(
     found
 }
 
-/// Lessons that send whoever reads them to a path that is not there.
-fn gone(lessons: &[&Lesson], project: &str, now: Time) -> Vec<Dream> {
+/// The whole paths a text names that are not on this machine.
+fn missing(text: &str) -> Vec<String> {
     let home = std::env::var("HOME").unwrap_or_default();
-    let missing = |path: &str| {
-        let whole = path.strip_prefix('~').map_or_else(|| path.to_string(), |rest| format!("{home}{rest}"));
+    let missing = |path: &String| {
+        let whole = path.strip_prefix('~').map_or_else(|| path.clone(), |rest| format!("{home}{rest}"));
         // On a disk that is not here now, nothing is there and nothing is gone.
         let mut parts = Path::new(&whole).components();
         let root: std::path::PathBuf = parts.by_ref().take(3).collect();
         root.exists() && !Path::new(&whole).exists()
     };
+    dream::paths(text).into_iter().filter(missing).collect()
+}
+
+/// What makes it doubtful that a question still matters. Nothing here answers
+/// it: the work may be finished because someone guessed.
+pub fn moot(state: &State, ask: &Ask) -> Vec<String> {
+    let mut signs = Vec::new();
+    let held = ask.work.as_ref().and_then(|slug| state.work(&ask.marks.project, slug));
+    if let Some(work) = held.filter(|w| w.status == Status::Done) {
+        signs.push(format!("the work it holds, {}, is finished", work.slug));
+    }
+    let gone = missing(&ask.question);
+    if !gone.is_empty() {
+        signs.push(format!("{} is not on this machine", gone.join(" and ")));
+    }
+    signs
+}
+
+/// Questions nobody has answered in so long that nobody may: those with a sign
+/// that they no longer matter come first.
+fn unanswered(state: &State, scope: Scope<'_>, now: Time) -> Option<Dream> {
+    let mut asks = state.open_asks(scope);
+    asks.retain(|a| a.marks.at.until(now) >= LONG_WAIT);
+    let count = asks.len();
+    if count == 0 {
+        return None;
+    }
+    let mut asks: Vec<(&Ask, Vec<String>)> = asks.into_iter().map(|a| (a, moot(state, a))).collect();
+    asks.sort_by_key(|(_, signs)| signs.is_empty());
+    let mut said = vec![format!(
+        "{} on the person for more than a week",
+        crate::more::count(count, "question has waited", "questions have waited")
+    )];
+    said.extend(asks.iter().take(NAMED).map(|(ask, signs)| {
+        let mut about = vec![ask.marks.project.clone(), ask.marks.at.ago(now)];
+        about.extend(signs.iter().cloned());
+        format!("ask:{}  {}\n    {}", ask.id, cut(&ask.question, 200), about.join(" · "))
+    }));
+    if count > NAMED {
+        said.push(format!("and {} more", count - NAMED));
+    }
+    said.push("if one no longer matters: nahuali answer ASK \"WHY\" --withdraw".into());
+    said.push("if it does: ask the person when you next speak, in one line".into());
+    let about = asks.iter().map(|(a, _)| a.id.clone()).collect();
+    Some(Dream::new(UNANSWERED, about, said))
+}
+
+/// Lessons that send whoever reads them to a path that is not there.
+fn gone(lessons: &[&Lesson], project: &str, now: Time) -> Vec<Dream> {
     let mut found = Vec::new();
     // A path is of the machine it was written on: of another project's
     // lessons this machine may know nothing.
     for lesson in lessons.iter().filter(|l| l.everywhere || l.marks.project == project) {
-        let paths: Vec<String> = dream::paths(&lesson.rule).into_iter().filter(|p| missing(p)).collect();
+        let paths: Vec<String> = missing(&lesson.rule);
         if paths.is_empty() {
             continue;
         }
@@ -303,7 +355,7 @@ fn quiet(state: &State, scope: Scope<'_>, now: Time) -> Option<Dream> {
     }
     said.push("if one is finished: nahuali update WORK --status done --project PROJECT".into());
     let about = works.iter().map(|w| format!("{}/{}", w.marks.project, w.slug)).collect();
-    Some(Dream::new("left behind", about, said))
+    Some(Dream::new(LEFT_BEHIND, about, said))
 }
 
 fn settled(local: &Path) -> BTreeSet<String> {
@@ -374,8 +426,8 @@ pub fn nudge(mind: &Mind<Remote>, local: &Path, project: &str, now: Time) -> Opt
     let _ = std::fs::write(&mark, &today);
     let found = all(mind, local, project, Scope::Project(project), now);
     let kinds: BTreeSet<&str> = found.iter().map(|d| d.kind).collect();
-    // Work left behind alone is on the board already.
-    if kinds.iter().all(|kind| *kind == "left behind") {
+    // Work left behind and old questions are on the board already.
+    if kinds.iter().all(|kind| [LEFT_BEHIND, UNANSWERED].contains(kind)) {
         return None;
     }
     crate::uses::count("dreams", found.len());

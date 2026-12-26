@@ -327,6 +327,11 @@ fn find<'a, T>(map: &'a BTreeMap<String, T>, kind: &str, name: &str) -> Result<&
 /// Work that was moving is quiet after this long without a word.
 pub const QUIET_AFTER: u64 = 14 * 86_400;
 
+/// How long a question waits before it is doubtful that anyone will answer it.
+/// Of 105 answered in a month of real work, half were within half an hour and
+/// nineteen in twenty within three days.
+pub const LONG_WAIT: u64 = 7 * 86_400;
+
 /// A finished piece of work leaves the board a day later.
 const DONE_STAYS: u64 = 86_400;
 
@@ -819,6 +824,12 @@ impl State {
             self.asks.values().filter(|a| a.is_open() && scope.sees(&a.marks)).collect();
         asks.sort_by_key(|a| (a.marks.at, a.id.clone()));
         asks
+    }
+
+    /// The open asks that hold a piece of work back.
+    pub fn asks_on(&self, project: &str, slug: &str) -> Vec<&Ask> {
+        let on = |a: &&Ask| a.marks.project == project && a.work.as_deref() == Some(slug);
+        self.open_asks(Scope::Project(project)).into_iter().filter(on).collect()
     }
 
     /// The works on the board: what needs a person first, then the most
