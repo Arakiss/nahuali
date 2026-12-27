@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-27
+
 ### Changed
 
 - **answer:** an agent that closes a question says whose the answer is, with `--from NAME` or `--own`. Without either nothing is kept, and both commands come back ready to run. In a month of real work 83 of the 100 answers kept as decided by an agent were what the person had told it. A question put to an agent with `--to` is still answered by it as it is
@@ -368,7 +370,8 @@ arm64.
 - **Releases:** a version is cut, built and published by itself when a change
   that a user meets lands on `main`.
 
-[Unreleased]: https://github.com/Arakiss/nahuali/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/Arakiss/nahuali/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/Arakiss/nahuali/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/Arakiss/nahuali/compare/v0.14.4...v0.15.0
 [0.14.4]: https://github.com/Arakiss/nahuali/compare/v0.14.3...v0.14.4
 [0.14.3]: https://github.com/Arakiss/nahuali/compare/v0.14.2...v0.14.3
