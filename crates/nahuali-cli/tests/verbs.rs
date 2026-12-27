@@ -2218,6 +2218,44 @@ fn claude(desk: &Desk, kind: &str, session: &str, more: serde_json::Value) -> St
 }
 
 #[test]
+fn whether_telling_helps_is_compared_only_when_asked() {
+    let desk = Desk::new("control");
+    desk.run(&["update", "importer", "--line", "tests green"]).ok();
+    assert!(!desk.run(&["failing"]).ok().contains("DOES TELLING HELP"), "off until someone asks");
+    for wrong in ["1", "often", "0"] {
+        assert_eq!(desk.run(&["failing", "--control", wrong]).code, 2, "{wrong}");
+    }
+    assert!(desk.run(&["failing", "--control", "2"]).ok().contains("one session in 2"));
+    let record = |session: &str| desk.root.join(format!("{session}.jsonl"));
+    let hook = |kind: &str, session: &str| {
+        let input = serde_json::json!({ "session_id": session, "transcript_path": record(session),
+            "cwd": desk.root.join("work"), "source": "startup", "tool_name": "Bash",
+            "tool_input": { "command": "ls" } });
+        desk.feed(&["hook", kind, "claude-code"], &input.to_string()).ok()
+    };
+    let failure = serde_json::json!({ "type": "user", "message": { "content": [{ "type": "tool_result",
+        "tool_use_id": "t", "is_error": true, "content": "fatal: '/w/x' already exists" }] } });
+    for session in ["a", "b", "c"] {
+        std::fs::write(record(session), format!("{failure}\n")).unwrap();
+        hook("pre-tool", session);
+    }
+    let told = (0..24).filter(|i| hook("session-start", &format!("s{i}")).contains("already exists")).count();
+    assert!((4..=20).contains(&told), "some are told and some are not: {told}");
+    let failing = desk.run(&["failing"]).ok();
+    assert!(
+        failing.contains(&format!("told 0 of {told} (0%) · not told 0 of {} (0%)", 24 - told)),
+        "{failing}"
+    );
+    assert!(failing.contains("it cannot be said yet"), "{failing}");
+    desk.run(&["failing", "--control", "off"]).ok();
+    assert!(!desk.run(&["failing"]).ok().contains("DOES TELLING HELP"));
+    assert!(
+        (0..8).all(|i| hook("session-start", &format!("z{i}")).contains("already exists")),
+        "all are told"
+    );
+}
+
+#[test]
 fn what_keeps_failing_is_learned_without_anyone_writing_it_down() {
     let desk = Desk::new("failing");
     let none = serde_json::json!({});

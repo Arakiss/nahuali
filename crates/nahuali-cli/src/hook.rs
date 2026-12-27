@@ -295,14 +295,22 @@ fn failing(
 ) -> Option<String> {
     let now = Time::from_millis(env::now_ms());
     let mut known = heard::known(local, project, tool, now);
+    // What nobody avoids by knowing it is not said to each: the person sees it.
+    known.retain(|one| !one.is_broken());
     known.truncate(heard::SAID);
     if known.is_empty() {
         return None;
     }
-    crate::uses::count("failing", known.len());
+    // One of those that are not told, to see what telling the others does.
+    let spared = agent.is_some_and(|agent| heard::control(local).is_some_and(|c| c.spares(agent)));
     if let Some(agent) = agent {
-        heard::told(local, agent, project, now, &known);
+        heard::told(local, agent, project, now, &known, !spared);
     }
+    if spared {
+        crate::uses::count("spared", 1);
+        return None;
+    }
+    crate::uses::count("failing", known.len());
     let list = text::failing(mind.state(), Scope::Project(project), &known, false);
     Some(format!("these failures keep stopping agents here, in the last 7 days. Do not repeat them\n{list}"))
 }

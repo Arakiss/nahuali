@@ -6,6 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **failing:** `nahuali failing --control N` leaves one session in N untold of what keeps failing, and compares by tool what both run into, with the range the numbers allow. Off until someone asks
+- **failing:** a failure that three in four of those told run into all the same is said to be broken, for a person to mend, and agents are no longer told of it when they start
+
 ## [0.16.0] - 2026-12-27
 
 ### Changed
