@@ -6,6 +6,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.14.4] - 2026-12-27
+
+### Fixed
+
+- **failures:** a known failure is heard in what ended well ([#41](https://github.com/Arakiss/nahuali/pull/41))
+- **tui:** the board leaves when asked in a terminal that does not answer ([#40](https://github.com/Arakiss/nahuali/pull/40))
+
 ## [0.14.3] - 2026-12-27
 
 ### Fixed
@@ -346,7 +353,8 @@ arm64.
 - **Releases:** a version is cut, built and published by itself when a change
   that a user meets lands on `main`.
 
-[Unreleased]: https://github.com/Arakiss/nahuali/compare/v0.14.3...HEAD
+[Unreleased]: https://github.com/Arakiss/nahuali/compare/v0.14.4...HEAD
+[0.14.4]: https://github.com/Arakiss/nahuali/compare/v0.14.3...v0.14.4
 [0.14.3]: https://github.com/Arakiss/nahuali/compare/v0.14.2...v0.14.3
 [0.14.2]: https://github.com/Arakiss/nahuali/compare/v0.14.1...v0.14.2
 [0.14.1]: https://github.com/Arakiss/nahuali/compare/v0.14.0...v0.14.1
