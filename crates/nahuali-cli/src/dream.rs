@@ -112,6 +112,7 @@ pub fn all(mind: &Mind<Remote>, local: &Path, project: &str, scope: Scope<'_>, n
         ));
     }
     found.extend(gone(&lessons, project, now));
+    found.extend(wide(&lessons, now));
     found.extend(alike(mind, &lessons, scope, project, &spoken, now));
     found.extend(unlearned(state, local, project, now));
     found.extend(unanswered(state, scope, now));
@@ -123,8 +124,14 @@ pub fn all(mind: &Mind<Remote>, local: &Path, project: &str, scope: Scope<'_>, n
 
 const OUT_OF_DATE: &str = "out of date";
 const PATH_GONE: &str = "a path is gone";
+const TOO_WIDE: &str = "told too widely";
 const UNANSWERED: &str = "nobody answered";
 const LEFT_BEHIND: &str = "left behind";
+/// How many agents a word alone brings a lesson to in a week before it is
+/// doubtful that it marks a moment. In four days of real work one such word
+/// brought its lesson 28 times, of the 68 that any lesson was told.
+const WIDELY: usize = 20;
+const WEEK: u64 = 7 * 86_400;
 /// How much of the later lesson goes with the one in doubt.
 const LATER: usize = 300;
 
@@ -183,6 +190,14 @@ pub fn doubts(
         let said = vec![
             format!("in doubt: {} is not on this machine", dream.about[1..].join(" and ")),
             format!("  once you have seen what is true: {}", instead(&[lesson])),
+        ];
+        add(lesson, &dream, said);
+    }
+    for dream in wide(telling, now) {
+        let Some(lesson) = telling.iter().find(|l| l.id == dream.about[0]) else { continue };
+        let said = vec![
+            format!("in doubt: {}", dream.said[0]),
+            format!("  if this is not its moment: {}", narrower(lesson)),
         ];
         add(lesson, &dream, said);
     }
@@ -274,6 +289,41 @@ fn gone(lessons: &[&Lesson], project: &str, now: Time) -> Vec<Dream> {
         std::cmp::Reverse(lessons.iter().find(|l| l.id == dream.about[0]).map(|l| l.shown))
     });
     found
+}
+
+/// Lessons that a word alone brings to everyone: told so often, they are not
+/// read when they matter. Those told most come first.
+fn wide(lessons: &[&Lesson], now: Time) -> Vec<Dream> {
+    let since = Time(now.0.saturating_sub(WEEK));
+    let mut found: Vec<(usize, Dream)> = Vec::new();
+    for lesson in lessons {
+        let (marks, agents) = (lesson.plain_marks(), lesson.told_since(since));
+        if marks.is_empty() || agents < WIDELY {
+            continue;
+        }
+        let mut about = vec![lesson.id.clone()];
+        about.extend(marks.iter().map(|m| m.to_string()));
+        let said = vec![
+            format!(
+                "{agents} agents were told of it in the last 7 days, and a word alone brings it: `{}`",
+                marks.join("`, `")
+            ),
+            one(lesson, now),
+            format!("if most of them were doing something else: {}", narrower(lesson)),
+        ];
+        found.push((agents, Dream::new(TOO_WIDE, about, said)));
+    }
+    found.sort_by_key(|(agents, _)| std::cmp::Reverse(*agents));
+    found.into_iter().map(|(_, dream)| dream).collect()
+}
+
+/// The same lesson, told at fewer moments: the marks that are more than a
+/// word stay.
+fn narrower(lesson: &Lesson) -> String {
+    let plain = lesson.plain_marks();
+    let exact = lesson.when.iter().filter(|w| !plain.contains(&w.trim()));
+    let exact: String = exact.map(|w| format!(" --when \"{w}\"")).collect();
+    format!("nahuali learn --replaces {}{exact} --when \"TWO OR THREE WORDS ONLY ITS MOMENT HAS\"", lesson.id)
 }
 
 fn line(measured: f64) -> f64 {

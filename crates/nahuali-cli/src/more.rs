@@ -10,10 +10,33 @@ use crate::{Failure, env, open, parse, placed, settle, sign, sign_anywhere, text
 /// `nahuali learn "RULE" --moment "WHEN" [--when "WORDS"]… [--replaces LESSON]… [--everywhere] [--stop]`
 pub fn learn(argv: &[String]) -> Result<String, Failure> {
     let mut args = parse(argv, &["moment", "when", "fails", "replaces"], &["everywhere", "stop"])?;
-    let [rule] = words(
-        &args,
-        "learn takes one rule, in quotes: nahuali learn \"Agent worktrees start from the default branch\" --moment \"before spawning an agent in a worktree\"",
-    )?;
+    let replaces = args.values("replaces");
+    let changes = ["moment", "when", "fails"].iter().any(|name| args.value(name).is_some())
+        || args.has("everywhere")
+        || args.has("stop");
+    let rule = match (args.words.is_empty(), replaces.len()) {
+        // What it says stays; when it is told is what changes.
+        (true, 1) if changes => String::new(),
+        (true, 1) => {
+            return Err(usage(format!(
+                "say what changes: the rule, in quotes, or when it is told, as in \
+                 nahuali learn --replaces {} --when \"git push\"",
+                replaces[0]
+            )));
+        }
+        (true, 2..) => {
+            return Err(usage(
+                "one lesson in the place of several says all that they said: nahuali learn \"…\" --replaces A --replaces B",
+            ));
+        }
+        _ => {
+            let [rule] = words(
+                &args,
+                "learn takes one rule, in quotes: nahuali learn \"Agent worktrees start from the default branch\" --moment \"before spawning an agent in a worktree\"",
+            )?;
+            rule
+        }
+    };
     // The words of a command say when as well as a sentence does.
     let marks = args.values("when");
     if let Some(list) = marks.iter().find(|w| w.contains(',')) {
@@ -25,14 +48,13 @@ pub fn learn(argv: &[String]) -> Result<String, Failure> {
             each.join(" ")
         )));
     }
-    let from_marks = (!marks.is_empty()).then(|| format!("before `{}`", marks.join("` or `")));
+    let from_marks = (!marks.is_empty()).then(|| NewLesson::before(&marks));
     let fails = args.values("fails");
     let from_fails = (!fails.is_empty()).then(|| format!("it fails with \"{}\"", fails.join("\" or \"")));
-    let replaces = args.values("replaces");
     // One that takes the place of another has its moment from it.
     let from_old = (!replaces.is_empty()).then(String::new);
     let said = args.value("moment").map(str::to_string);
-    let moment = said.or(from_marks).or(from_fails).or(from_old).ok_or_else(|| {
+    let moment = said.or(from_old).or(from_marks).or(from_fails).ok_or_else(|| {
         usage(
             "a lesson needs the moment it applies: --moment \"before …\"\n  \
                  --moment says when, in words (\"before pushing to main\"); \

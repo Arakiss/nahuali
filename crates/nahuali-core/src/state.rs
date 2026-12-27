@@ -157,6 +157,18 @@ impl Lesson {
     pub fn in_force(&self) -> bool {
         self.retired.is_none()
     }
+
+    /// How many agents were told of it since then.
+    pub fn told_since(&self, since: Time) -> usize {
+        self.sessions.values().filter(|at| **at >= since).count()
+    }
+
+    /// Its marks that are one plain word: every command with that word has
+    /// them, whatever it is about. The name of a file is not one.
+    pub fn plain_marks(&self) -> Vec<&str> {
+        let plain = |w: &&str| w.chars().all(|c| c.is_alphanumeric() || c == '-');
+        self.when.iter().map(|w| w.trim()).filter(|w| !w.is_empty()).filter(plain).collect()
+    }
 }
 
 /// Something worth knowing.

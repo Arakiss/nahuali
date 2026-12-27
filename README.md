@@ -164,7 +164,8 @@ nahuali · learned before, and it applies to what you are about to do
 | Meaning is for whoever asks | `nahuali check` also shows lessons close in meaning, marked as likenesses. Before a command, unasked, only the words speak: replayed on 600 real commands, meaning brought five lessons and none was needed |
 | Measured on real work | Of 100 lessons told in 27 days of real work, judged by hand, 0.1.1 was right in 52. The rule of today keeps 50 of those and 7 of the other 48: nine in ten belong |
 | No command shows some moments | "When changing colours" is in no command. Such a lesson is listed by its moment, not its rule, at the start of a session: about twenty lines at most, the project's own and the newest first. Of 85 lessons nobody had ever been told, 65 are now in front of whoever starts |
-| It can be wrong | `nahuali lessons --told` says which are told most, the first to narrow; `nahuali retire` takes a lesson out when it stops being true |
+| It can be wrong | `nahuali lessons --told` says which are told most; `nahuali retire` takes a lesson out when it stops being true |
+| It can be told too widely | A mark of one word, `bun`, comes with every command that has it. In four days of real work one such lesson was told 28 times, of the 68 that any was. When a word alone has brought a lesson to 20 agents in a week, it comes with that doubt. `nahuali learn --replaces NAME --when "bun install"` narrows it and leaves the rule as it is |
 | It can go out of date | `nahuali learn "WHAT IS TRUE NOW" --replaces NAME`. The correction reaches wherever the old one did and comes at the same moment, and the old one is no longer told. Its past is kept |
 
 With `nahuali setup --hooks` this runs by itself before each command in Claude Code and in Codex. Anywhere else an agent asks: `nahuali check "what I am about to do"`.
@@ -250,9 +251,10 @@ NOBODY LEARNED  dream:h2x9rs
 | Paths that are gone | A lesson names a whole path that is not on this machine |
 | Failures nobody learned from | They keep stopping agents and no lesson is about them. What those who got past them ran is read from their own records at that moment, with passwords and keys left out, and is not kept |
 | Questions nobody answered | They have waited for more than a week. Those that seem not to matter any more come first |
+| Lessons told too widely | A word alone brought one to 20 agents or more in a week |
 | Work left behind | It was moving and has had no word for 14 days |
 
-The first two that can mislead, a version and a path, come with their lesson. For the rest, whoever starts first each day on a project is told in one line that there is something to put right. `--fine NAME` leaves something as it is for good, `--all` looks at every project. Nothing is lost by settling: a lesson that was replaced can still be read with `nahuali show`.
+A version, a path and a lesson told too widely come with their lesson. For the rest, whoever starts first each day on a project is told in one line that there is something to put right. `--fine NAME` leaves something as it is for good, `--all` looks at every project. Nothing is lost by settling: a lesson that was replaced can still be read with `nahuali show`.
 
 On a copy of a real memory, over the 136 lessons one project hears, an agent that was told nothing but to run it settled its six findings in one go: 14 lessons became 6, one of them had been sending agents to a model out of use, and two contradicted each other.
 

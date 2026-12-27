@@ -184,9 +184,8 @@ over passages of 120 words; lower case, accents folded, a light root for
 English and Spanish, and without the words a question is only asked with).
 It reaches as far as the asker does: its own project and what is meant for
 every project, or with `--all` everything that is not private to another
-project. A question
-that was withdrawn is found with why it was; what was retired or forgotten
-is not there to be found.
+project. A question that was withdrawn is found with why it was; what was
+retired or forgotten is not there to be found.
 
 | Offered | When |
 | --- | --- |

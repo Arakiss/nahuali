@@ -56,7 +56,15 @@ pub struct NewLesson {
     pub stop: bool,
     /// The lessons it takes the place of. What is not said of it, it has
     /// from them: when it applies, how far it reaches and whether it stops.
+    /// In the place of one alone, also the rule.
     pub replaces: Vec<String>,
+}
+
+impl NewLesson {
+    /// The moment some words of a command say, when nobody says it better.
+    pub fn before(when: &[String]) -> String {
+        format!("before `{}`", when.join("` or `"))
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -468,8 +476,13 @@ impl<J: Journal> Mind<J> {
             }
         }
         let Some(first) = old.first() else { return Ok(old) };
+        if new.rule.trim().is_empty() && old.len() == 1 {
+            new.rule = first.rule.clone();
+        }
         if new.moment.trim().is_empty() {
-            new.moment = first.moment.clone();
+            // Said by its words and not by anyone, it goes with them.
+            let by_words = !new.when.is_empty() && first.moment == NewLesson::before(&first.when);
+            new.moment = if by_words { NewLesson::before(&new.when) } else { first.moment.clone() };
         }
         let all = |of: fn(&Lesson) -> &Vec<String>| {
             let mut all: Vec<String> = Vec::new();
