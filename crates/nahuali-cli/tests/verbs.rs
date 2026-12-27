@@ -2524,6 +2524,17 @@ fn a_lesson_one_word_brings_to_everyone_is_doubted_and_narrowed_without_saying_i
     assert!(!said.contains("Pin the tool") && said.contains("Sign what you publish"), "{said}");
     assert!(desk.before("s21", "forge add left").to_string().contains("Pin the tool"));
 
+    // Whose rule it is does not change with when it is told, however often
+    // that does. One that is said again is of who says it.
+    let (mut hers, _) = learned(&desk, &["learn", "Ink before paint", "--when", "paint", "--from", "ada"]);
+    for mark in ["paint sheet", "paint border"] {
+        (hers, _) = learned(&desk, &["learn", "--replaces", &hers, "--when", mark]);
+        let kept = desk.run(&["show", &hers]).ok();
+        assert!(kept.contains("builder (from ada)"), "{kept}");
+    }
+    let (his, _) = learned(&desk, &["learn", "Ink after paint", "--replaces", &hers]);
+    assert!(!desk.run(&["show", &his]).ok().contains("from ada"));
+
     // A moment that only repeated its words goes with the new ones.
     let (old, _) = learned(&desk, &["learn", "Close the lid", "--when", "kiln"]);
     let (new, _) = learned(&desk, &["learn", "--replaces", &old, "--when", "kiln fire"]);
