@@ -100,9 +100,9 @@ pub fn learn(argv: &[String]) -> Result<String, Failure> {
     } else {
         ""
     };
-    let often = match lesson.when.iter().find(|w| w.chars().all(char::is_alphabetic)) {
+    let often = match lesson.when.iter().find(|w| nahuali_core::words::is_plain(w)) {
         Some(word) => format!(
-            "  \"{word}\": a mark of one word comes with every command that has it; \
+            "  \"{word}\": one plain word comes only with a command that has another word of the moment; \
              two or three that only this moment has, as \"git push\", are told when they should be\n"
         ),
         None => String::new(),

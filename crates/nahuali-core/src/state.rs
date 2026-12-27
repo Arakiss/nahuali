@@ -150,7 +150,10 @@ impl Lesson {
     /// this time nothing had them.
     pub fn is_unseen(&self, now: Time) -> bool {
         let marked = !self.when.is_empty() || !self.fails.is_empty();
-        let list = self.fails.is_empty() && self.when.iter().all(|w| w.contains(','));
+        // A plain word needs another of the moment beside it, which a command
+        // seldom has: it is not counted on.
+        let rarely = |w: &String| w.contains(',') || words::is_plain(w);
+        let list = self.fails.is_empty() && self.when.iter().all(rarely);
         !marked || list || (self.shown == 0 && self.marks.at.until(now) >= NEVER_COMES)
     }
 
