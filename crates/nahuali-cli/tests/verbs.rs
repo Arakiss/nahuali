@@ -762,13 +762,52 @@ fn many_that_find_the_memory_asleep_start_one_keeper_and_stop_leaves_none() {
             }
         });
         // Told to leave while it still starts, it leaves.
-        assert_eq!(desk.run(&["stop"]).ok(), "the keeper left\n", "{round}");
+        let stopped = desk.run(&["stop"]).ok();
+        let said = std::fs::read_to_string(&log).unwrap();
+        assert_eq!(stopped, "the keeper left\n", "{round}: {said}");
         assert_eq!(desk.run(&["stop"]).ok(), "there was no keeper\n", "{round}: and no other was behind it");
         let said = std::fs::read_to_string(&log).unwrap();
         assert_eq!(ready() - before, 1, "{round}: one keeper for all of them: {said}");
         assert!(!said.contains("another keeper has this memory"), "{round}: and nobody came second: {said}");
     }
     assert!(desk.run(&["status"]).ok().contains("importer"), "and it wakes as before");
+}
+
+#[test]
+fn a_hook_answers_a_whole_message_though_the_pipe_stays_open() {
+    use std::io::Write;
+    let desk = Desk::new("open-pipe");
+    desk.run(&["learn", "Run the migration twice", "--when", "bin/migrate"]).ok();
+    let work = desk.root.join("work");
+    let message = serde_json::json!({ "session_id": "s1", "cwd": work, "tool_name": "Bash",
+        "tool_input": { "command": "bin/migrate \"}{\" up" } });
+    let mut child = desk
+        .command(&work)
+        .env("NAHUALI_ACTOR", "builder")
+        .env("NAHUALI_PROJECT", "atlas")
+        .args(["hook", "pre-tool"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut pipe = child.stdin.take().unwrap();
+    // In two parts, as a long one comes.
+    let message = message.to_string();
+    let (first, rest) = message.split_at(40);
+    pipe.write_all(first.as_bytes()).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    pipe.write_all(rest.as_bytes()).unwrap();
+    let began = std::time::Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if began.elapsed() > std::time::Duration::from_secs(10) {
+            child.kill().unwrap();
+            panic!("it still waits for the pipe to be closed");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let said = String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap();
+    assert!(said.contains("Run the migration twice"), "{said}");
+    drop(pipe);
 }
 
 #[test]
