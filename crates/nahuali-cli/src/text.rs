@@ -327,7 +327,10 @@ impl Report<'_> {
                 match how {
                     Closed::Answered(text) => {
                         let text = start(text, SHOWN);
-                        out.push_str(&format!("{pad}answer: {text}\n{pad}decided by {}\n", self.said(marks)))
+                        out.push_str(&format!(
+                            "{pad}answer: {text}\n{pad}decided by {}\n",
+                            decided_by(marks, self.now)
+                        ))
                     }
                     Closed::Withdrawn(why) => {
                         let why = start(why, SHOWN);
@@ -614,6 +617,14 @@ pub fn said(marks: &Marks, now: Time) -> String {
     format!("{who}{this} · {}{private}", marks.at.ago(now))
 }
 
+/// Who decided, and when. An answer passed on is of whoever gave it, not of
+/// the agent that wrote it down.
+fn decided_by(marks: &Marks, now: Time) -> String {
+    let Actor::Reported { by, from } = &marks.who else { return said(marks, now) };
+    let private = if marks.private { " · private" } else { "" };
+    format!("{from}, passed on by {by} · {}{private}", marks.at.ago(now))
+}
+
 /// How much of a lesson's moment is shown where many are.
 const MOMENT: usize = 100;
 
@@ -700,7 +711,7 @@ pub fn thing_block(thing: &Thing, wide: bool, alike: Option<f64>, now: Time) -> 
             }
             parts.join(" · ")
         }
-        "decision" => format!("decided by {}", said(&thing.marks, now)),
+        "decision" => format!("decided by {}", decided_by(&thing.marks, now)),
         "ask" => format!("asked by {}", said(&thing.marks, now)),
         "withdrawn" => format!("by {}", said(&thing.marks, now)),
         _ => said(&thing.marks, now),

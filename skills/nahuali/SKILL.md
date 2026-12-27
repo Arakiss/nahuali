@@ -71,10 +71,12 @@ waiting on them. Always give `--recommends`: the answer you would give.
 Do not repeat the question in chat. Go on with whatever does not depend
 on it, and find the answer in `nahuali status` later.
 
-`nahuali answer ASK "text"` closes an ask and makes it a decision. Answers
-are the person's to give. Answer one yourself only to record what the
-person told you in conversation, and say so in the text. If the question no
-longer matters: `nahuali withdraw ASK "why"`.
+`nahuali answer ASK "text" --from NAME` closes an ask and makes it a decision
+of whoever gave it. Answers are the person's to give, and most are given in
+conversation: record there and then what they said, with their name in
+`--from`, so that it is kept as theirs. `--own` is for what you decided
+because they left it to you. If the question no longer matters:
+`nahuali withdraw ASK "why"`.
 
 A question asked more than a week ago will probably not be answered on the
 board. If what you know now settles it (the work was finished another way,

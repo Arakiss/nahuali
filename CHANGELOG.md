@@ -6,6 +6,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **answer:** an agent that closes a question says whose the answer is, with `--from NAME` or `--own`. Without either nothing is kept, and both commands come back ready to run. In a month of real work 83 of the 100 answers kept as decided by an agent were what the person had told it. A question put to an agent with `--to` is still answered by it as it is
+
+### Fixed
+
+- **status:** a decision passed on is shown as of who made it, `decided by ada, passed on by claude-code`, and not as of an agent
+
 ## [0.15.0] - 2026-12-27
 
 ### Changed
