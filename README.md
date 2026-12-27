@@ -197,6 +197,10 @@ atlas · what keeps going wrong, in the last seven days
 
 Played again over those 28 days, the five lines would have named 29% of all failures in Claude Code before they happened, 40% in Codex, where a single one had stopped 244 agents, and 46% in Antigravity. Whether an agent then avoids them is counted from 0.7.0 on: `nahuali failing` says how many were told when they started, and how many of those ran into it all the same.
 
+To know whether telling an agent changes anything, some have to go without. `nahuali failing --control 5` leaves one session in five untold, drawn by its name, and `nahuali failing` compares what both run into, by tool, with the range those numbers allow. It is off until you ask, and it says "it cannot be said yet" for as long as that is so. Lessons are told to all.
+
+A failure that three in four of those told run into all the same is no mistake of theirs: something is broken. Agents are no longer told of it, and `nahuali failing` says so to you.
+
 | Rule | In practice |
 | --- | --- |
 | Never the command | Only the line of the error, with a gap for what is of that one time. An error can repeat a password; a quoted text, a value, a path or an address is not kept |

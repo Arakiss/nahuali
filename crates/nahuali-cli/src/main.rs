@@ -93,6 +93,8 @@ learn \"RULE\"
   nahuali lessons             every lesson in force here (--told: the one told most often first)
   nahuali failing             what keeps going wrong here these days, heard from the records
                               of Claude Code, Codex and Antigravity (--json). Kept on this machine only; NAHUALI_FAILURES=off stops it
+  nahuali failing --control N  see whether telling helps: one session in N (2 to 20) is not told when it
+                              starts, and what both run into is compared. --control off stops it
   nahuali retire LESSON \"WHY\" it stopped being true
   nahuali dream               what this memory finds in itself: lessons out of date, said twice or told too
                               widely, paths that are gone, failures nobody learned from, work left behind.

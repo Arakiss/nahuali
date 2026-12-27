@@ -432,7 +432,7 @@ fn gone(state: &nahuali_core::State, name: &str, project: &str, now: Time) -> Op
 
 /// `nahuali failing [--json]`: what keeps going wrong on this project.
 pub fn failing(argv: &[String]) -> Result<String, Failure> {
-    let args = parse(argv, &[], &["json"])?;
+    let args = parse(argv, &["control"], &["json"])?;
     let [] = words(&args, "failing takes no words")?;
     if crate::heard::off() {
         return Err(Failure::Refused(
@@ -442,7 +442,32 @@ pub fn failing(argv: &[String]) -> Result<String, Failure> {
     let mind = open(&args)?;
     let project = env::project(args.value("project")).map_err(Failure::Usage)?;
     let local = env::home(args.value("home")).map_err(Failure::Usage)?.join("local");
-    let known = crate::heard::known(&local, &project, None, Time::from_millis(env::now_ms()));
+    let now = Time::from_millis(env::now_ms());
+    if let Some(share) = args.value("control") {
+        let one_in = match share {
+            "off" => None,
+            share => Some(share.parse::<u64>().ok().filter(|n| (2..=20).contains(n)).ok_or_else(|| {
+                Failure::Usage(
+                    "--control takes how many sessions there are for each one that is not told, from 2 to 20, \
+                     or off: nahuali failing --control 5"
+                        .to_string(),
+                )
+            })?),
+        };
+        crate::heard::set_control(&local, one_in, now)
+            .map_err(|e| Failure::Refused(format!("it could not be kept: {e}")))?;
+        return Ok(match one_in {
+            Some(n) => format!(
+                "from now on one session in {n}, drawn by its name, is not told when it starts what keeps failing. \
+                 What the others run into is compared with it in `nahuali failing`. Lessons are told to all. \
+                 To stop: nahuali failing --control off\n"
+            ),
+            None => "every session is told what keeps failing, and nothing is compared\n".to_string(),
+        });
+    }
+    let known = crate::heard::known(&local, &project, None, now);
+    let control = crate::heard::control(&local);
+    let trials = control.map(|c| crate::heard::trials(&local, c, now)).unwrap_or_default();
     crate::uses::count("found", known.len());
     if args.has("json") {
         let known: Vec<_> = known
@@ -450,14 +475,23 @@ pub fn failing(argv: &[String]) -> Result<String, Failure> {
             .map(|k| {
                 let lessons = mind.state().about_failure(Scope::Project(&project), &k.sign);
                 json!({ "fails": k.sign, "agents": k.agents, "tools": k.tools, "told": k.told, "despite": k.despite,
-                        "lessons": lessons.iter().map(|l| &l.id).collect::<Vec<_>>() })
+                        "broken": k.is_broken(), "lessons": lessons.iter().map(|l| &l.id).collect::<Vec<_>>() })
             })
             .collect();
-        return Ok(format!("{}\n", json!({ "project": project, "failing": known })));
+        let arm = |arm: &crate::heard::Arm| json!({ "sessions": arm.sessions, "ran_into": arm.ran_into });
+        let trials = trials.iter().map(|t| {
+            let (least, most) = t.saved();
+            json!({ "tool": t.tool, "told": arm(&t.told), "not_told": arm(&t.not_told), "points_saved": [least, most] })
+        });
+        let control = control.map(|c| {
+            json!({ "one_in": c.one_in, "since": c.since.to_string(), "tools": trials.collect::<Vec<_>>() })
+        });
+        return Ok(format!("{}\n", json!({ "project": project, "failing": known, "control": control })));
     }
+    let trial = control.map(|c| compared(c, &trials)).unwrap_or_default();
     if known.is_empty() {
         return Ok(format!(
-            "{project} · nothing has failed the same way for three agents in the last seven days\n"
+            "{project} · nothing has failed the same way for three agents in the last seven days\n{trial}"
         ));
     }
     let head = format!("{project} · what keeps going wrong, in the last seven days\n\n");
@@ -465,5 +499,41 @@ pub fn failing(argv: &[String]) -> Result<String, Failure> {
         + &text::failing(mind.state(), Scope::Project(&project), &known, true)
         + "\n"
         + text::TEACH
-        + "\n")
+        + "\n"
+        + &trial)
+}
+
+/// Whether telling helps, as far as these numbers go and no further.
+fn compared(control: crate::heard::Control, trials: &[crate::heard::Trial]) -> String {
+    let arm = |arm: &crate::heard::Arm| {
+        format!("{} of {} ({:.0}%)", arm.ran_into, arm.sessions, arm.share() * 100.0)
+    };
+    let mut out = format!(
+        "\nDOES TELLING HELP?  on every project, since {}, one session in {} is not told\n  \
+         sessions that ran into something known to keep failing when they started\n",
+        &control.since.to_string()[..10],
+        control.one_in
+    );
+    if trials.is_empty() {
+        out.push_str("    none has started since where something keeps failing\n");
+    }
+    for trial in trials {
+        let (least, most) = trial.saved();
+        let so = if trial.told.sessions == 0 || trial.not_told.sessions == 0 {
+            "it cannot be said yet: there is nobody to compare with".to_string()
+        } else if least > 0.0 {
+            format!("telling helps: between {least:.0} and {most:.0} points fewer ran into one")
+        } else if most < 0.0 {
+            format!("telling does harm: between {:.0} and {:.0} points more ran into one", -most, -least)
+        } else {
+            format!("it cannot be said yet: from {:.0} points more to {most:.0} fewer", -least)
+        };
+        out.push_str(&format!(
+            "    {}  told {} · not told {}\n      {so}\n",
+            trial.tool,
+            arm(&trial.told),
+            arm(&trial.not_told)
+        ));
+    }
+    out
 }

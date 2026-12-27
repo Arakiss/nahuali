@@ -41,6 +41,9 @@ const FIRST: u64 = 512 * 1024;
 /// work, five said a quarter of all failures before they happened; eight,
 /// little more.
 pub const SAID: usize = 5;
+/// How many have to be told of a failure before it is said that telling them
+/// does not avoid it.
+const TRIED: usize = 20;
 /// The tools whose record can be read.
 const CLAUDE: &str = "claude-code";
 const CODEX: &str = "codex";
@@ -108,6 +111,15 @@ pub struct Known {
     /// those ran into it all the same.
     pub told: usize,
     pub despite: usize,
+}
+
+impl Known {
+    /// Whether knowing of it does not avoid it: three in four of those told
+    /// ran into it all the same. It is no mistake of theirs. Something is
+    /// broken, and it is for the person to mend.
+    pub fn is_broken(&self) -> bool {
+        self.told >= TRIED && self.despite * 4 >= self.told * 3
+    }
 }
 
 /// Whether this is stopped, by `NAHUALI_FAILURES=off`.
@@ -380,12 +392,148 @@ fn mark(sign: &str) -> String {
     format!("{hash:016x}")
 }
 
-/// Keep that an agent was told of these when it started. Without it nobody
-/// could say whether telling helps.
-pub fn told(local: &Path, agent: &Agent, project: &str, now: Time, known: &[Known]) {
+/// Some sessions are not told of what keeps failing, so that what they run
+/// into can be compared with what the others do. Off until someone asks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Control {
+    /// One session in this many is not told.
+    pub one_in: u64,
+    pub since: Time,
+}
+
+fn control_in(local: &Path) -> PathBuf {
+    local.join("control.json")
+}
+
+pub fn control(local: &Path) -> Option<Control> {
+    let held: Value = serde_json::from_str(&fs::read_to_string(control_in(local)).ok()?).ok()?;
+    let one_in = held["one_in"].as_u64().filter(|n| *n >= 2)?;
+    Some(Control { one_in, since: Time(held["since"].as_u64()?) })
+}
+
+/// Begin to compare, or stop. What was counted under another share is not
+/// mixed with this one.
+pub fn set_control(local: &Path, one_in: Option<u64>, now: Time) -> std::io::Result<()> {
+    let Some(one_in) = one_in else {
+        return match fs::remove_file(control_in(local)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        };
+    };
+    private_dir(local)?;
+    private_file(&control_in(local), false)?
+        .write_all(json!({ "one_in": one_in, "since": now.0 }).to_string().as_bytes())
+}
+
+impl Control {
+    /// Whether this agent is one of those that are not told. All the agents of
+    /// a session go together, for they tell each other.
+    pub fn spares(&self, agent: &Agent) -> bool {
+        let session = agent.name.split('.').next().unwrap_or(&agent.name);
+        let drawn = format!("{}{session}", self.since.0)
+            .bytes()
+            .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+        // The low bits of this hash follow the last letters too closely.
+        (drawn ^ (drawn >> 32)).is_multiple_of(self.one_in)
+    }
+}
+
+/// Sessions, and how many of them ran into something that was known to keep
+/// failing when they started.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Arm {
+    pub sessions: usize,
+    pub ran_into: usize,
+}
+
+impl Arm {
+    pub fn share(&self) -> f64 {
+        if self.sessions == 0 { 0.0 } else { self.ran_into as f64 / self.sessions as f64 }
+    }
+}
+
+/// What came of telling some and not others, among those of one tool: how
+/// one fails says nothing of another.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Trial {
+    pub tool: String,
+    pub told: Arm,
+    pub not_told: Arm,
+}
+
+impl Trial {
+    /// How many points fewer of those told ran into it, from the least to the
+    /// most that these numbers allow (95%, by Newcombe's method).
+    pub fn saved(&self) -> (f64, f64) {
+        let range = |arm: &Arm| {
+            let (n, p, z) = (arm.sessions.max(1) as f64, arm.share(), 1.96_f64);
+            let middle = p + z * z / (2.0 * n);
+            let wide = z * (p * (1.0 - p) / n + z * z / (4.0 * n * n)).sqrt();
+            let whole = 1.0 + z * z / n;
+            ((middle - wide) / whole, (middle + wide) / whole)
+        };
+        let (a, b) = (self.not_told.share(), self.told.share());
+        let ((a_low, a_high), (b_low, b_high)) = (range(&self.not_told), range(&self.told));
+        let least = (a - b) - ((a - a_low).powi(2) + (b_high - b).powi(2)).sqrt();
+        let most = (a - b) + ((a_high - a).powi(2) + (b - b_low).powi(2)).sqrt();
+        (least * 100.0, most * 100.0)
+    }
+}
+
+/// What is known so far of whether telling helps, on every project, by tool.
+pub fn trials(local: &Path, control: Control, now: Time) -> Vec<Trial> {
+    let since = control.since.0.max(now.0.saturating_sub(KEPT));
+    // By tool and session: whether it was told, and of each since when.
+    type Began = BTreeMap<(String, String), (bool, BTreeMap<String, u64>)>;
+    let mut began = Began::new();
+    let mut failed: Vec<((String, String), String, u64)> = Vec::new();
+    let files: BTreeSet<PathBuf> = [Time(since), now].into_iter().map(|at| file_of(local, at)).collect();
+    for text in files.iter().filter_map(|f| fs::read_to_string(f).ok()) {
+        for line in text.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()) {
+            let (Some(at), Some(agent)) = (line["at"].as_u64(), line["agent"].as_str()) else { continue };
+            if at < since || at > now.0 {
+                continue;
+            }
+            let tool = line["tool"].as_str().unwrap_or(CLAUDE).to_string();
+            let who = (tool, agent.split('.').next().unwrap_or(agent).to_string());
+            for (key, told) in [("told", true), ("not_told", false)] {
+                for mark in line[key].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                    let one = began.entry(who.clone()).or_insert_with(|| (told, BTreeMap::new()));
+                    one.1.entry(mark.to_string()).or_insert(at);
+                }
+            }
+            if let Some(sign) = line["sign"].as_str() {
+                failed.push((who, mark(sign), at));
+            }
+        }
+    }
+    let due = |who: &(String, String), mark: &String| began.get(who).and_then(|(_, marks)| marks.get(mark));
+    let hit: BTreeSet<&(String, String)> = failed
+        .iter()
+        .filter(|(who, mark, at)| due(who, mark).is_some_and(|since| at >= since))
+        .map(|(who, ..)| who)
+        .collect();
+    let mut trials: BTreeMap<&str, Trial> = BTreeMap::new();
+    for (who, (told, _)) in &began {
+        let trial = trials.entry(&who.0).or_insert_with(|| Trial {
+            tool: who.0.clone(),
+            told: Arm::default(),
+            not_told: Arm::default(),
+        });
+        let arm = if *told { &mut trial.told } else { &mut trial.not_told };
+        arm.sessions += 1;
+        arm.ran_into += usize::from(hit.contains(who));
+    }
+    trials.into_values().collect()
+}
+
+/// Keep that an agent was told of these when it started, or that it was one
+/// of those that are not. Without it nobody could say whether telling helps.
+pub fn told(local: &Path, agent: &Agent, project: &str, now: Time, known: &[Known], said: bool) {
     let marks: Vec<String> = known.iter().map(|k| mark(&k.sign)).collect();
+    let key = if said { "told" } else { "not_told" };
     let line =
-        json!({ "at": now.0, "tool": agent.tool, "agent": agent.name, "project": project, "told": marks });
+        json!({ "at": now.0, "tool": agent.tool, "agent": agent.name, "project": project, key: marks });
     let _ = private_dir(&kept_in(local))
         .and_then(|()| private_file(&file_of(local, now), true)?.write_all(format!("{line}\n").as_bytes()));
 }
@@ -739,16 +887,100 @@ mod tests {
         let all = known(&place.0, "atlas", None, NOW);
         for (name, runs_into_it) in [("d", false), ("e", true), ("f", false)] {
             let agent = place.agent(name);
-            told(&place.0, &agent, "atlas", NOW, &all);
+            told(&place.0, &agent, "atlas", NOW, &all, true);
             if runs_into_it {
                 place.fails(&agent, "t1", "fatal: '/w/y' already exists");
                 listen(&place.0, &agent, "atlas", NOW);
             }
         }
         // One that had run into it before it was told is no proof against.
-        told(&place.0, &place.agent("a"), "atlas", Time(NOW.0 + 5), &all);
+        told(&place.0, &place.agent("a"), "atlas", Time(NOW.0 + 5), &all, true);
         let one = &known(&place.0, "atlas", None, Time(NOW.0 + 9))[0];
         assert_eq!((one.agents, one.told, one.despite), (4, 4, 1));
+    }
+
+    #[test]
+    fn some_are_not_told_and_what_they_run_into_is_compared() {
+        let place = Place::new("trial");
+        let error = "fatal: '/w/x' already exists";
+        for name in ["a", "b", "c"] {
+            let agent = place.agent(name);
+            place.fails(&agent, "t1", error);
+            listen(&place.0, &agent, "atlas", NOW);
+        }
+        assert_eq!(control(&place.0), None, "nobody asked for it");
+        set_control(&place.0, Some(4), NOW).unwrap();
+        let control = control(&place.0).unwrap();
+        let all = known(&place.0, "atlas", None, NOW);
+        let (mut spared, mut hit) = (0, 0);
+        for i in 0..400 {
+            // Names that differ only at the end, as those of sessions can.
+            let agent = place.agent(&format!("01a2b4fc-26fe-7092-be94-{i:012}"));
+            let within = place.agent(&format!("{}.helper", agent.name));
+            assert_eq!(control.spares(&agent), control.spares(&within), "a session goes together");
+            let spares = control.spares(&agent);
+            spared += usize::from(spares);
+            told(&place.0, &agent, "atlas", NOW, &all, !spares);
+            // Half of those not told run into it, and a tenth of the others.
+            if i % if spares { 2 } else { 10 } == 0 {
+                hit += usize::from(spares);
+                place.fails(&within, "t1", error);
+                listen(&place.0, &within, "atlas", NOW);
+                listen(&place.0, &within, "atlas", NOW);
+            }
+        }
+        assert!((60..140).contains(&spared), "about one in four: {spared}");
+        let [trial] = &trials(&place.0, control, NOW)[..] else { panic!("one tool") };
+        assert_eq!(trial.not_told, Arm { sessions: spared, ran_into: hit });
+        assert_eq!(trial.told.sessions, 400 - spared);
+        let (least, most) = trial.saved();
+        assert!(least > 10.0 && most < 65.0, "{least} {most}");
+        let few = Trial {
+            told: Arm { sessions: 9, ran_into: 1 },
+            not_told: Arm { sessions: 3, ran_into: 1 },
+            tool: CLAUDE.into(),
+        };
+        assert!(few.saved().0 < 0.0 && few.saved().1 > 0.0, "a few say nothing: {:?}", few.saved());
+        assert_eq!(
+            known(&place.0, "atlas", None, NOW)[0].told,
+            400 - spared,
+            "who was not told is not counted"
+        );
+        // Another share begins again, and none ends it.
+        set_control(&place.0, Some(2), Time(NOW.0 + 1)).unwrap();
+        let again = super::control(&place.0).unwrap();
+        assert!(trials(&place.0, again, Time(NOW.0 + 1)).is_empty());
+        for _ in 0..2 {
+            set_control(&place.0, None, NOW).unwrap();
+            assert_eq!(super::control(&place.0), None);
+        }
+    }
+
+    #[test]
+    fn what_everyone_told_runs_into_is_broken_and_no_mistake_of_theirs() {
+        let place = Place::new("broken");
+        let fails = |name: &str| {
+            let agent = place.agent(name);
+            place.fails(&agent, "t1", "bell: Operation not permitted (os error 1)");
+            listen(&place.0, &agent, "atlas", NOW);
+        };
+        ["a", "b", "c"].iter().for_each(|name| fails(name));
+        let all = known(&place.0, "atlas", None, NOW);
+        for i in 0..20 {
+            assert!(!known(&place.0, "atlas", None, NOW)[0].is_broken(), "after {i} nobody can say");
+            told(&place.0, &place.agent(&format!("n{i}")), "atlas", NOW, &all, true);
+            if i % 5 != 0 {
+                fails(&format!("n{i}"));
+            }
+        }
+        assert!(known(&place.0, "atlas", None, NOW)[0].is_broken(), "sixteen of twenty");
+        for i in 20..24 {
+            told(&place.0, &place.agent(&format!("n{i}")), "atlas", NOW, &all, true);
+        }
+        assert!(
+            !known(&place.0, "atlas", None, NOW)[0].is_broken(),
+            "sixteen of twenty-four is two in three"
+        );
     }
 
     #[test]
@@ -788,7 +1020,7 @@ mod tests {
 
             let all = known(&place.0, "atlas", Some(tool), NOW);
             for name in ["d", "e", "f"] {
-                told(&place.0, &agent(name), "atlas", NOW, &all);
+                told(&place.0, &agent(name), "atlas", NOW, &all, true);
             }
             let new = ran(&agent("d"), "t1", false, &format!("ready\n  {bell}\nmap drawn"));
             assert!(new.is_empty(), "{tool}: it went on, and is not stopped to be told");

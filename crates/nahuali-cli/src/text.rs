@@ -645,6 +645,12 @@ pub fn failing(state: &State, scope: Scope<'_>, known: &[crate::heard::Known], w
                 one.told, one.despite
             ));
         }
+        if whose && one.is_broken() {
+            out.push_str(
+                "              knowing of it does not avoid it: something is broken, and it is for a person to \
+                 mend. Agents are no longer told when they start\n",
+            );
+        }
         for lesson in state.about_failure(scope, &one.sign).into_iter().take(2) {
             out.push_str(&format!("              lesson:{}  {}\n", lesson.id, start(&lesson.rule, SHOWN)));
         }
