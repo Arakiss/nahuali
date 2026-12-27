@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-27
+
+### Fixed
+
+- **learn:** a lesson narrowed keeps whose rule it is ([#37](https://github.com/Arakiss/nahuali/pull/37))
+
 ## [0.14.0] - 2026-12-27
 
 ### Changed
@@ -328,7 +334,8 @@ arm64.
 - **Releases:** a version is cut, built and published by itself when a change
   that a user meets lands on `main`.
 
-[Unreleased]: https://github.com/Arakiss/nahuali/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/Arakiss/nahuali/compare/v0.14.1...HEAD
+[0.14.1]: https://github.com/Arakiss/nahuali/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/Arakiss/nahuali/compare/v0.13.1...v0.14.0
 [0.13.1]: https://github.com/Arakiss/nahuali/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/Arakiss/nahuali/compare/v0.12.0...v0.13.0
