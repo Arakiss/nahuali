@@ -213,6 +213,10 @@ impl Remote {
             .create(true)
             .append(true)
             .open(self.home.join("local").join("keeper.log"))?;
+        // Whatever else is open here is of whoever ran this command: a pipe
+        // that the keeper held would not end until the keeper left, minutes
+        // later, and somebody may be reading it.
+        close_fds::set_fds_cloexec_threadsafe(3, &[]);
         Command::new(std::env::current_exe()?)
             .arg("serve")
             .arg("--home")
