@@ -405,6 +405,7 @@ fn found_item(f: &Found, now: Stamp) -> Item {
     let (lead, tone) = match f.kind.as_str() {
         "ask" => ("▸", Tone::Warn),
         "decision" => ("✓", Tone::Ok),
+        "withdrawn" => ("×", Tone::Muted),
         "lesson" => ("!", Tone::Warn),
         "note" => ("·", Tone::Accent),
         _ => ("●", Tone::Accent),

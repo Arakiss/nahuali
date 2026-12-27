@@ -74,18 +74,20 @@ impl Args {
 /// ask's work as `holds importer`. Seen in `nahuali usage`, and taken as what
 /// they mean, since nothing else could be. A slip of a letter or two is not
 /// here: it is refused, and says what was probably meant.
-const SAID_FOR: [(&str, &str); 6] = [
+const SAID_FOR: [(&str, &str); 7] = [
     ("holds", "work"),
     ("hold", "work"),
     ("state", "status"),
     ("summary", "line"),
+    // What `show` calls it.
+    ("now", "line"),
     ("recommend", "recommends"),
     ("block", "blocks"),
 ];
 
 /// The name that was most likely meant: one a slip of two letters away. None
 /// when nothing is that close.
-fn meant<'a>(typed: &str, known: &[&'a str]) -> Option<&'a str> {
+pub(crate) fn meant<'a>(typed: &str, known: &[&'a str]) -> Option<&'a str> {
     if typed.chars().count() < 4 {
         return None;
     }

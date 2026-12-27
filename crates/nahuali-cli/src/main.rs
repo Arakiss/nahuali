@@ -73,6 +73,7 @@ ask \"QUESTION\"
 
 answer ASK \"TEXT\"
   --withdraw                  the ask no longer needs an answer; TEXT says why
+  nahuali withdraw ASK \"WHY\"  the same, said shorter
 
 learn \"RULE\"
   --moment \"WHEN\"             when it applies, in words: \"before spawning an agent in a worktree\"
@@ -270,6 +271,7 @@ fn verb(name: &str) -> Option<Verb> {
         "update" => update,
         "ask" => ask,
         "answer" => answer,
+        "withdraw" => withdraw,
         "where" => place,
         "show" => more::show,
         "board" => board,
@@ -465,6 +467,18 @@ fn answer(argv: &[String]) -> Result<String, Failure> {
             ask.id, ask.marks.project, ask.question
         ))
     }
+}
+
+/// `nahuali withdraw ASK "WHY"`: what `answer ASK "WHY" --withdraw` does.
+fn withdraw(argv: &[String]) -> Result<String, Failure> {
+    let args = parse(argv, &[], &[])?;
+    let [_, _] = words(
+        &args,
+        "withdraw takes an ask and the reason, in quotes: nahuali withdraw k3f9q2 \"the cover was dropped\"",
+    )?;
+    // First, so that nothing after a `--` hides it.
+    let line: Vec<String> = std::iter::once("--withdraw".to_string()).chain(argv.iter().cloned()).collect();
+    answer(&line)
 }
 
 /// A signature for what does not depend on where it is said from.

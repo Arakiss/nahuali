@@ -201,6 +201,71 @@ fn an_ask_can_be_withdrawn_with_its_reason() {
 }
 
 #[test]
+fn every_name_the_board_gives_leads_to_what_it_names() {
+    let desk = Desk::new("names");
+    desk.run(&["update", "importer", "--line", "tests green"]).ok();
+    let open = |question: &str| {
+        let said = desk.run(&["ask", question]).ok();
+        said.strip_prefix("ask:").unwrap().split(' ').next().unwrap().to_string()
+    };
+    let (dropped, decided, waits) = (open("Which logo?"), open("Behind a flag?"), open("Which format?"));
+    desk.run(&["withdraw", &dropped, "the cover has no logo now"]).ok();
+    desk.run(&["answer", &decided, "behind a flag"]).ok();
+    let lesson = desk.run(&["learn", "Rebase first", "--when", "git push"]).ok();
+    let lesson = lesson.strip_prefix("lesson:").unwrap().split(' ').next().unwrap().to_string();
+
+    // Whatever `status` prints as a name is one `show` takes.
+    let board = desk.run(&["status"]).ok();
+    let printed: Vec<&str> =
+        board.lines().filter_map(|l| l.trim().split("  ").next()).filter(|w| w.starts_with("ask:")).collect();
+    assert_eq!(printed.len(), 3, "{board}");
+    for name in printed {
+        desk.run(&["show", name]).ok();
+    }
+    let said = desk.run(&["show", &format!("ask:{dropped}")]).ok();
+    assert!(said.contains("Which logo?") && said.contains("withdrawn: the cover has no logo now"), "{said}");
+    // And alone, as `answer` takes it.
+    for (name, holds) in [
+        (&dropped, "withdrawn: the cover"),
+        (&decided, "answer: behind a flag"),
+        (&waits, "Which format?"),
+        (&lesson, "Rebase first"),
+    ] {
+        let said = desk.run(&["show", name]).ok();
+        assert!(said.contains(holds), "{name}: {said}");
+    }
+    assert!(desk.run(&["show", "nope12"]).err.contains("there is no work called `nope12`"));
+
+    // Why it stopped mattering is known for as long as the memory is.
+    let known = desk.run(&["recall", "cover logo"]).ok();
+    assert!(known.contains(&format!("ask:{dropped}")) && known.contains("withdrawn:"), "{known}");
+    let again = desk.run(&["withdraw", &dropped, "twice"]);
+    assert!(again.code == 1 && again.err.contains("already withdrawn"), "{}", again.err);
+    assert!(desk.run(&["withdraw", &waits]).err.contains("nahuali withdraw k3f9q2"), "it needs a reason");
+}
+
+#[test]
+fn a_verb_there_never_was_says_which_one_does_it() {
+    let desk = Desk::new("never");
+    for (typed, does) in [
+        ("close", "nahuali answer ASK"),
+        ("resolve", "nahuali withdraw ASK"),
+        ("add", "nahuali update WORK --line"),
+        ("search", "nahuali recall"),
+        ("stauts", "did you mean `status`?"),
+    ] {
+        let said = desk.run(&[typed, "x"]);
+        assert_eq!(said.code, 2);
+        assert!(said.err.contains(does), "{typed}: {}", said.err);
+    }
+    desk.run(&["update", "importer", "--now", "merged"]).ok();
+    assert!(desk.run(&["show", "importer"]).ok().contains("now: merged"), "what `show` calls it is taken");
+    desk.run(&["close", "x"]);
+    let lines = uses(&desk);
+    assert!(lines.iter().any(|l| l["kind"] == "unknown-verb" && l["unknown"] == "close"), "{lines:?}");
+}
+
+#[test]
 fn status_as_json_carries_the_four_marks() {
     let desk = Desk::new("json");
     desk.run(&["update", "importer", "--line", "started", "--private"]).ok();

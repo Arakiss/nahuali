@@ -349,7 +349,15 @@ pub fn show(argv: &[String]) -> Result<String, Failure> {
     let project = env::project(args.value("project")).map_err(Failure::Usage)?;
     // `atlas/ask:k3f9q2` is how the board of every project says it.
     let bare = name.split_once('/').map_or(name.as_str(), |(_, rest)| rest);
-    if let Some(id) = kinds.iter().find_map(|kind| bare.strip_prefix(kind)) {
+    // `answer k3f9q2` takes the name alone, and so does this, whole. A piece
+    // of work called that comes first.
+    let alone = |id: &str| {
+        let state = mind.state();
+        state.projects_with(id).is_empty()
+            && (state.ask(id).is_some() || state.lesson(id).is_some() || state.note(id).is_some())
+    };
+    let named = kinds.iter().find_map(|kind| bare.strip_prefix(kind));
+    if let Some(id) = named.or_else(|| Some(bare).filter(|id| alone(id))) {
         let mut things: Vec<Thing> = mind
             .state()
             .things()

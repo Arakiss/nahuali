@@ -85,11 +85,37 @@ fn now(verb: &str) -> Option<&'static str> {
     })
 }
 
+/// What someone who types a verb there never was wants to do, when it can
+/// be told. Seen in `nahuali usage`.
+fn wanted(typed: &str) -> Option<&'static str> {
+    Some(match typed {
+        "close" | "resolve" | "finish" => {
+            "a question is closed with `nahuali answer ASK \"TEXT\"`, or `nahuali withdraw ASK \"WHY\"` when it no \
+             longer matters; a piece of work with `nahuali update WORK --status done`"
+        }
+        "add" | "new" | "create" | "start" => {
+            "a piece of work starts with its first `nahuali update WORK --line \"…\"`; something worth knowing is \
+             `nahuali note \"TEXT\"`"
+        }
+        "search" | "find" | "query" => "what is known about something is `nahuali recall \"ABOUT\"`",
+        _ => return None,
+    })
+}
+
+/// What every refusal of a verb there never was says, after its name.
+pub(crate) const NONE: &str = "is not something nahuali does";
+
 /// The refusal of a verb nahuali does not have.
 pub(crate) fn not_a_verb(typed: &str) -> String {
-    match now(typed) {
-        Some(now) => format!("`{typed}` {OLD}; {now}"),
-        None => format!("`{typed}` is not something nahuali does"),
+    if let Some(now) = now(typed) {
+        return format!("`{typed}` {OLD}; {now}");
+    }
+    // Of four letters, another word is as near as a slip.
+    let slip = Some(typed).filter(|t| t.chars().count() > 4);
+    let close = || Some(format!("did you mean `{}`?", crate::args::meant(slip?, &crate::uses::VERBS)?));
+    match wanted(typed).map(str::to_string).or_else(close) {
+        Some(instead) => format!("`{typed}` {NONE}; {instead}"),
+        None => format!("`{typed}` {NONE}"),
     }
 }
 

@@ -26,7 +26,7 @@ use crate::{Failure, env, help, parse, usage, words};
 
 /// The verbs a person or an agent is meant to use. One not used in a while
 /// is a verb nobody needs, or one nobody finds.
-const VERBS: [&str; 19] = [
+pub(crate) const VERBS: [&str; 19] = [
     "status", "update", "ask", "answer", "learn", "check", "lessons", "retire", "note", "recall", "forget",
     "where", "doctor", "export", "board", "compact", "show", "failing", "dream",
 ];
@@ -164,7 +164,7 @@ fn ending(line: &mut Map<String, Value>, result: &Result<String, Failure>, typed
             line.insert("outcome".into(), json!("ok"));
             return;
         }
-        Err(Failure::Usage(t)) if t.ends_with("is not something nahuali does") || t.contains(help::OLD) => {
+        Err(Failure::Usage(t)) if t.contains(help::NONE) || t.contains(help::OLD) => {
             ("unknown-verb", Some(word(typed)), Some(t))
         }
         Err(Failure::Usage(t)) if t.contains(" is not something this command takes") => {
