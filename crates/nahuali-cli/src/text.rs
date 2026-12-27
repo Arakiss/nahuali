@@ -3,8 +3,10 @@
 //! agent to read at the start of its work, and short enough for a person.
 
 use nahuali_core::state::LONG_WAIT;
+use std::collections::BTreeSet;
+
 use nahuali_core::{
-    Actor, Answer, Ask, Closed, Lesson, Marks, Scope, Standing, State, Status, Thing, Time, Work,
+    Actor, Answer, Ask, Closed, Lesson, Marks, Scope, Standing, State, Status, Thing, Time, Work, words,
 };
 use serde_json::{Value, json};
 
@@ -631,10 +633,41 @@ pub fn thing_block(thing: &Thing, wide: bool, alike: Option<f64>, now: Time) -> 
     out
 }
 
+/// How many lines of a card come with an answer, past where it stands.
+const LINES: usize = 4;
+
+/// What of a card answers a question: where it stands, and the lines that
+/// hold most of what was asked, in their order. A card that has been worked on
+/// for a month has thirty more, about other things. How many are left out is
+/// said, with what shows them.
+fn answering(thing: &Thing, asked: &BTreeSet<String>) -> Thing {
+    let mut thing = thing.clone();
+    if thing.kind != "work" || thing.detail.len() <= 1 + LINES {
+        return thing;
+    }
+    let holds = |line: &String| {
+        words::searched(line).into_iter().filter(|w| asked.contains(w)).collect::<BTreeSet<_>>().len()
+    };
+    let mut lines: Vec<(usize, usize)> =
+        thing.detail.iter().enumerate().skip(1).map(|(at, line)| (at, holds(line))).collect();
+    lines.retain(|(_, held)| *held > 0);
+    // Of two that hold as much, the later says what is true now.
+    lines.sort_by_key(|(at, held)| std::cmp::Reverse((*held, *at)));
+    let mut kept: BTreeSet<usize> = lines.into_iter().take(LINES).map(|(at, _)| at).collect();
+    kept.insert(0);
+    let left = thing.detail.len() - kept.len();
+    let mut at = 0..;
+    thing.detail.retain(|_| at.next().is_some_and(|at| kept.contains(&at)));
+    let name = thing.key.strip_prefix("work:").unwrap_or(&thing.key);
+    thing.detail.push(format!("+{left} more lines · nahuali show {name}"));
+    thing
+}
+
 /// Something that answers a question, with what brought it: nothing more to
 /// say when it holds every word now.
-pub fn answer_block(answer: &Answer, wide: bool, now: Time) -> String {
-    let mut out = thing_block(&answer.thing, wide, None, now);
+pub fn answer_block(answer: &Answer, question: &str, wide: bool, now: Time) -> String {
+    let asked: BTreeSet<String> = words::searched(question).into_iter().collect();
+    let mut out = thing_block(&answering(&answer.thing, &asked), wide, None, now);
     let pad = " ".repeat(answer.thing.key.chars().count() + 4);
     if let Some(before) = &answer.before {
         out.push_str(&format!("{pad}it said, {}: {}\n", before.at.ago(now), start(&before.what, SHOWN)));

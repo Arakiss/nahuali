@@ -6,6 +6,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **recall:** of a long card, only where it stands and the lines that answer,
+  with how many are left and what shows them. Thirty-two questions asked of real
+  work took 171 KB to read and now take 113, and the longest answer went from
+  24.9 to 8.9. `--json` gives the card whole, as before
+
 ## [0.12.0] - 2026-12-27
 
 A lesson that everyone is told is a lesson nobody reads.

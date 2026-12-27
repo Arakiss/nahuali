@@ -345,12 +345,12 @@ pub fn recall(argv: &[String]) -> Result<String, Failure> {
         _ => format!("{whose} · known about \"{about}\": {known}\n"),
     };
     for answer in found {
-        out.push_str(&text::answer_block(answer, args.has("all"), now));
+        out.push_str(&text::answer_block(answer, &about, args.has("all"), now));
     }
     if !close.is_empty() {
         out.push_str("\nCLOSE (some of the words, or other words; judge them)\n");
         for answer in close {
-            out.push_str(&text::answer_block(answer, args.has("all"), now));
+            out.push_str(&text::answer_block(answer, &about, args.has("all"), now));
         }
     }
     Ok(out)
