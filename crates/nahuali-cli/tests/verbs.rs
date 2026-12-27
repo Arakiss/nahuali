@@ -687,6 +687,34 @@ fn the_start_of_a_session_stays_small_however_much_work_is_held() {
 }
 
 #[test]
+fn many_that_find_the_memory_asleep_start_one_keeper_and_stop_leaves_none() {
+    let desk = Desk::new("one-keeper");
+    desk.run(&["update", "importer", "--line", "tests green"]).ok();
+    let log = desk.home().join("local").join("keeper.log");
+    let ready = || std::fs::read_to_string(&log).unwrap().matches("ready in").count();
+    let input = serde_json::json!({ "session_id": "s1", "cwd": desk.root.join("work"), "tool_name": "Bash",
+        "tool_input": { "command": "ls" } })
+    .to_string();
+    for round in 0..5 {
+        desk.run(&["stop"]).ok();
+        let before = ready();
+        // None of these waits for the keeper it finds missing.
+        std::thread::scope(|s| {
+            for _ in 0..6 {
+                s.spawn(|| desk.feed(&["hook", "pre-tool"], &input).ok());
+            }
+        });
+        // Told to leave while it still starts, it leaves.
+        assert_eq!(desk.run(&["stop"]).ok(), "the keeper left\n", "{round}");
+        assert_eq!(desk.run(&["stop"]).ok(), "there was no keeper\n", "{round}: and no other was behind it");
+        let said = std::fs::read_to_string(&log).unwrap();
+        assert_eq!(ready() - before, 1, "{round}: one keeper for all of them: {said}");
+        assert!(!said.contains("another keeper has this memory"), "{round}: and nobody came second: {said}");
+    }
+    assert!(desk.run(&["status"]).ok().contains("importer"), "and it wakes as before");
+}
+
+#[test]
 fn a_hook_does_not_wait_for_the_memory_to_wake() {
     let desk = Desk::new("cold");
     desk.run(&["update", "importer", "--line", "tests green, review left"]).ok();
@@ -716,6 +744,7 @@ fn a_hook_does_not_wait_for_the_memory_to_wake() {
     let cwd = desk.root.join("work");
     for kind in ["session-start", "pre-tool", "prompt"] {
         desk.run(&["stop"]).ok();
+        assert_eq!(desk.run(&["stop"]).ok(), "there was no keeper\n", "{kind}: the memory really is asleep");
         let input = serde_json::json!({
             "session_id": "s1", "cwd": cwd, "tool_name": "Bash", "tool_input": { "command": "bin/migrate up" },
         });
@@ -733,9 +762,7 @@ fn a_hook_does_not_wait_for_the_memory_to_wake() {
         assert!(took < std::time::Duration::from_millis(1000), "{kind} waited {took:?}");
         assert_eq!(said, "", "{kind}");
         // The keeper it started is there for whoever comes next.
-        let began = std::time::Instant::now();
         assert!(desk.run(&["status"]).ok().contains("importer"));
-        assert!(began.elapsed() > took, "{kind}: the memory really was asleep");
     }
     let told = desk.before("s2", "bin/migrate up");
     assert!(told.to_string().contains("Run the migration twice"), "once awake, a hook tells: {told}");
