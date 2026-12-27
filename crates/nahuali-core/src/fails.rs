@@ -80,6 +80,23 @@ pub fn sign(text: &str) -> Option<String> {
     (words >= LEAST).then_some(said)
 }
 
+/// Whether a command that went on printed this failure on its way: a line of
+/// it, or two that follow each other, says that and nothing else.
+pub fn is_in(sign: &str, printed: &str) -> bool {
+    // Most of what is printed has none of its words, and is not looked at.
+    let Some(part) = sign.split(GAP).map(str::trim).max_by_key(|p| p.len()).filter(|p| !p.is_empty()) else {
+        return false;
+    };
+    let printed = without_colour(printed);
+    let lines: Vec<&str> = printed.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    (0..lines.len()).filter(|at| lines[*at].contains(part)).any(|at| {
+        let says = |lines: &[&str]| self::sign(&lines.join("\n")).as_deref() == Some(sign);
+        says(&lines[at..=at])
+            || (at > 0 && says(&lines[at - 1..=at]))
+            || lines.get(at..at + 2).is_some_and(says)
+    })
+}
+
 /// Whether a failure is the one these words are about: all of them are in it.
 pub fn is_about(words: &str, text: &str) -> bool {
     let wanted = words::terms(words);
@@ -172,6 +189,25 @@ fn plain(word: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failure_is_found_in_what_went_on() {
+        let sign = super::sign("bell: Operation not permitted (os error 1)").unwrap();
+        assert!(is_in(
+            &sign,
+            "ready\n\u{1b}[31mbell: Operation not permitted (os error 13)\u{1b}[0m\nmap drawn"
+        ));
+        assert!(!is_in(&sign, "ready\nmap drawn"));
+        assert!(!is_in(&sign, "he wrote bell: Operation not permitted (os error 1) in the log"));
+        let two =
+            super::sign("(eval):1: defining function based on alias `g'\n(eval):1: parse error near `()'")
+                .unwrap();
+        assert!(is_in(
+            &two,
+            "x\n(eval):7: defining function based on alias `rd'\n(eval):7: parse error near `()'\ny"
+        ));
+        assert!(!is_in(&two, "(eval):7: parse error near `()'"));
+    }
 
     #[test]
     fn the_same_mistake_with_other_names_is_one() {

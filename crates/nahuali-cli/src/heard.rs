@@ -11,6 +11,10 @@
 //! projects, is known here. It is said to an agent when it starts, and once
 //! to one it has just happened to.
 //!
+//! A failure that is already known is heard as well in what a command
+//! printed that ended well: with others after it, `one; two` ends as `two`
+//! does. Without it, telling an agent looked like it had helped each time.
+//!
 //! It stays in this machine's own folder of the memory
 //! (`<home>/local/failures/`), readable by its user only, for thirty days.
 //! `NAHUALI_FAILURES=off` stops it. Whatever goes wrong here is dropped: it
@@ -131,6 +135,8 @@ fn private_file(path: &Path, append: bool) -> std::io::Result<File> {
 struct Mark {
     upto: Option<u64>,
     told: BTreeSet<String>,
+    /// The known failures seen in what ended well, by their marks.
+    within: BTreeSet<String>,
 }
 
 fn mark_of(local: &Path, agent: &Agent) -> PathBuf {
@@ -142,14 +148,16 @@ fn read_mark(path: &Path) -> Mark {
     else {
         return Mark::default();
     };
-    let told = held["told"].as_array().into_iter().flatten().filter_map(|t| t.as_str().map(str::to_string));
-    Mark { upto: held["upto"].as_u64(), told: told.collect() }
+    let all = |of: &str| {
+        held[of].as_array().into_iter().flatten().filter_map(|t| t.as_str().map(str::to_string)).collect()
+    };
+    Mark { upto: held["upto"].as_u64(), told: all("told"), within: all("within") }
 }
 
 fn write_mark(path: &Path, mark: &Mark, record: &Path) -> std::io::Result<()> {
     private_dir(path.parent().unwrap_or(path))?;
-    private_file(path, false)?
-        .write_all(json!({ "upto": mark.upto, "told": mark.told, "record": record }).to_string().as_bytes())
+    let held = json!({ "upto": mark.upto, "told": mark.told, "within": mark.within, "record": record });
+    private_file(path, false)?.write_all(held.to_string().as_bytes())
 }
 
 /// What failed since the last time, kept. Given back is what this agent was
@@ -182,8 +190,52 @@ fn heard(local: &Path, agent: &Agent, project: &str, now: Time) -> Option<Vec<Fa
             }
         }
     }
+    let printed = ended_well(agent.tool, &text);
+    if !printed.is_empty() {
+        let within: Vec<String> = known(local, project, Some(agent.tool), now)
+            .into_iter()
+            .map(|k| k.sign)
+            .filter(|sign| {
+                !mark.within.contains(&self::mark(sign)) && printed.iter().any(|p| fails::is_in(sign, p))
+            })
+            .collect();
+        keep(local, agent, project, now, within.iter()).ok()?;
+        mark.within.extend(within.iter().map(|sign| self::mark(sign)));
+    }
     write_mark(&place, &mark, &agent.record).ok()?;
     Some(new)
+}
+
+/// What each command that ended well printed.
+fn ended_well(tool: &str, text: &str) -> Vec<String> {
+    let may = |l: &&str| match tool {
+        CLAUDE => l.contains("\"tool_result\"") && !l.contains("\"is_error\":true"),
+        _ => l.contains("\"exit_code\":0"),
+    };
+    let mut printed = Vec::new();
+    for line in text.lines().filter(may) {
+        let Ok(line) = serde_json::from_str::<Value>(line) else { continue };
+        match tool {
+            CODEX => {
+                let item = &line["payload"]["item"];
+                if item["type"] == "CommandExecution" {
+                    printed.extend(item["aggregated_output"].as_str().map(str::to_string));
+                }
+            }
+            ANTIGRAVITY if line["source"] == "MODEL" => {
+                let content = line["content"].as_str().unwrap_or_default();
+                printed.extend(content.split_once("Command output:").map(|(_, said)| said.to_string()));
+            }
+            // Only a command gives back what it wrote apart, as `stdout`: a
+            // file that was read may hold any error, and none is of now.
+            CLAUDE if line["type"] == "user" && line["toolUseResult"]["stdout"].is_string() => {
+                let parts = line["message"]["content"].as_array().into_iter().flatten();
+                printed.extend(parts.filter(|p| p["type"] == "tool_result").filter_map(said_by));
+            }
+            _ => {}
+        }
+    }
+    printed
 }
 
 /// A failure that has just happened.
@@ -697,6 +749,67 @@ mod tests {
         told(&place.0, &place.agent("a"), "atlas", Time(NOW.0 + 5), &all);
         let one = &known(&place.0, "atlas", None, Time(NOW.0 + 9))[0];
         assert_eq!((one.agents, one.told, one.despite), (4, 4, 1));
+    }
+
+    #[test]
+    fn a_known_failure_is_heard_in_what_ended_well_and_nothing_else_is() {
+        let place = Place::new("within");
+        let ran = |agent: &Agent, id: &str, wrong: bool, said: &str| {
+            let line = match agent.tool {
+                CODEX => json!({ "type": "event_msg", "payload": { "type": "item_completed", "item": {
+                    "type": "CommandExecution", "exit_code": i64::from(wrong), "aggregated_output": said } } }),
+                ANTIGRAVITY => json!({ "source": "MODEL", "type": "RUN_COMMAND", "status": "DONE",
+                    "exit_code": i64::from(wrong), "content": format!("The command ended.\nCommand output:\n{said}") }),
+                _ => json!({ "type": "user", "toolUseResult": { "stdout": said, "stderr": "" }, "message": {
+                    "content": [{ "type": "tool_result", "tool_use_id": id, "is_error": wrong, "content": said }] } }),
+            };
+            let mut file = OpenOptions::new().create(true).append(true).open(&agent.record).unwrap();
+            writeln!(file, "{line}").unwrap();
+            listen(&place.0, agent, "atlas", NOW)
+        };
+        for tool in [CLAUDE, CODEX, ANTIGRAVITY] {
+            let agent = |name: &str| {
+                let name = format!("{tool}-{name}");
+                Agent { tool, record: place.0.join(format!("{name}.jsonl")), name }
+            };
+            let count = || {
+                let all = known(&place.0, "atlas", Some(tool), NOW);
+                all.iter().map(|k| (k.sign.clone(), k.agents, k.told, k.despite)).collect::<Vec<_>>()
+            };
+            let bell = "bell: Operation not permitted (os error 1)";
+            // Until it is known, what a command that ended well says is its own.
+            ran(&agent("0"), "t", false, &format!("{bell}\nmap drawn"));
+            assert!(count().is_empty(), "{tool}");
+            for name in ["a", "b", "c"] {
+                ran(&agent(name), "t", true, bell);
+            }
+            let sign = "bell: Operation not permitted (os error …)".to_string();
+            assert_eq!(count(), [(sign.clone(), 3, 0, 0)], "{tool}");
+
+            let all = known(&place.0, "atlas", Some(tool), NOW);
+            for name in ["d", "e", "f"] {
+                told(&place.0, &agent(name), "atlas", NOW, &all);
+            }
+            let new = ran(&agent("d"), "t1", false, &format!("ready\n  {bell}\nmap drawn"));
+            assert!(new.is_empty(), "{tool}: it went on, and is not stopped to be told");
+            ran(&agent("d"), "t2", false, bell);
+            ran(
+                &agent("e"),
+                "t1",
+                false,
+                "the note says: bell: Operation not permitted (os error 1), and why",
+            );
+            assert_eq!(count(), [(sign, 4, 3, 1)], "{tool}: one ran into it all the same, once");
+            let kept = fs::read_to_string(file_of(&place.0, NOW)).unwrap();
+            assert!(!kept.contains("map drawn"), "{tool}: nothing else of it is kept");
+        }
+        // A file that was read holds the errors of other days.
+        let agent = Agent { tool: CLAUDE, name: "reader".into(), record: place.0.join("reader.jsonl") };
+        let read = json!({ "type": "user", "toolUseResult": { "type": "text" }, "message": { "content": [
+            { "type": "tool_result", "tool_use_id": "t", "content": "bell: Operation not permitted (os error 1)" } ] } });
+        fs::write(&agent.record, format!("{read}\n")).unwrap();
+        listen(&place.0, &agent, "atlas", NOW);
+        assert_eq!(known(&place.0, "atlas", Some(CLAUDE), NOW)[0].agents, 4);
     }
 
     #[test]
