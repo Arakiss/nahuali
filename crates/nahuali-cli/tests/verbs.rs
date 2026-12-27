@@ -174,7 +174,14 @@ fn a_question_holds_its_work_until_it_is_answered_and_the_answer_is_found() {
     assert!(status.contains("asked by builder, an agent · just now"), "{status}");
     assert!(status.contains("builder · verified by cargo test · just now"), "{status}");
 
-    let said = desk.run(&["answer", &ask[..4], "Behind a flag.", "--as", "reviewer"]).ok();
+    // Whose it is has to be said, and both ways are given ready to run.
+    let whose = desk.run(&["answer", &ask[..4], "Behind a \"flag\".", "--as", "reviewer"]);
+    assert_eq!(whose.code, 1);
+    assert!(whose.err.contains(&format!("nahuali answer {ask} \"Behind a flag.\" --from ")), "{}", whose.err);
+    assert!(whose.err.contains(&format!("nahuali answer {ask} \"Behind a flag.\" --own")), "{}", whose.err);
+    assert!(desk.run(&["status"]).ok().starts_with("atlas · 1 waiting"), "nothing was kept");
+
+    let said = desk.run(&["answer", &ask[..4], "Behind a flag.", "--as", "reviewer", "--own"]).ok();
     assert!(said.contains("answered, and kept as a decision in atlas"), "{said}");
     let status = desk.run(&["status"]).ok();
     assert!(status.contains("importer  moving · tests green"), "{status}");
@@ -187,6 +194,19 @@ fn a_question_holds_its_work_until_it_is_answered_and_the_answer_is_found() {
     let again = desk.run(&["answer", &ask, "No."]);
     assert_eq!(again.code, 1);
     assert!(again.err.contains("was already answered by reviewer"), "{}", again.err);
+}
+
+#[test]
+fn what_the_person_said_in_the_chat_is_their_decision() {
+    let desk = Desk::new("whose");
+    desk.run(&["ask", "Which logo?"]).ok();
+    desk.run(&["answer", &first_ask(&desk), "the blue one", "--from", "ada"]).ok();
+    let status = desk.run(&["status"]).ok();
+    assert!(status.contains("decided by ada, passed on by builder"), "{status}");
+    // A question put to an agent is that agent's to answer.
+    desk.run(&["ask", "Is the parser ready?", "--to", "reviewer"]).ok();
+    desk.run(&["answer", &first_ask(&desk), "it is", "--as", "reviewer"]).ok();
+    assert!(desk.run(&["status"]).ok().contains("decided by reviewer, an agent"));
 }
 
 #[test]
@@ -210,7 +230,7 @@ fn every_name_the_board_gives_leads_to_what_it_names() {
     };
     let (dropped, decided, waits) = (open("Which logo?"), open("Behind a flag?"), open("Which format?"));
     desk.run(&["withdraw", &dropped, "the cover has no logo now"]).ok();
-    desk.run(&["answer", &decided, "behind a flag"]).ok();
+    desk.run(&["answer", &decided, "behind a flag", "--from", "ada"]).ok();
     let lesson = desk.run(&["learn", "Rebase first", "--when", "git push"]).ok();
     let lesson = lesson.strip_prefix("lesson:").unwrap().split(' ').next().unwrap().to_string();
 
@@ -1400,8 +1420,10 @@ fn a_team_shares_one_memory_and_the_server_keeps_each_to_their_reach() {
 
     // Bob answers; ada finds the decision.
     let ask = first_ask(&bob);
-    bob.run(&["answer", &ask, "The blue one."]).ok();
-    assert!(ada.run(&["status"]).ok().contains("answer: The blue one."));
+    bob.run(&["answer", &ask, "The blue one.", "--from", "bob"]).ok();
+    let decided = ada.run(&["status"]).ok();
+    assert!(decided.contains("answer: The blue one."), "{decided}");
+    assert!(decided.contains("decided by bob, passed on by builder"), "{decided}");
 
     // A line that carries ada's name, sent from bob's machine, as a changed
     // copy of nahuali would send it: the server refuses it.
@@ -2018,7 +2040,8 @@ fn a_long_line_is_kept_whole_and_shown_by_its_start() {
     let ask = ask.split_whitespace().next().unwrap().to_string();
     assert!(!desk.run(&["status"]).ok().contains("and the end of it"), "a question too");
     assert_eq!(desk.run(&["show", &ask]).ok().matches("and the end of it").count(), 2);
-    desk.run(&["answer", &ask, &long]).ok();
+    assert!(desk.run(&["answer", &ask, &long]).err.contains("THE SAME WORDS"), "it is not said twice more");
+    desk.run(&["answer", &ask, &long, "--own"]).ok();
     assert!(!desk.run(&["status"]).ok().contains("and the end of it"), "and an answer");
     assert!(desk.run(&["show", &ask]).ok().contains("and the end of it"));
     assert!(desk.run(&["show", "ghost"]).err.contains("no work called `ghost`"));

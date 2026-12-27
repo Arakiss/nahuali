@@ -77,10 +77,12 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "answer",
-        says: "Close an ask; it becomes a decision. Answers are the person's to give: use it only to record what they told you.",
+        says: "Close an ask; it becomes a decision. Answers are the person's to give: use it to record what they told you, with from.",
         takes: &[
             ("ask", Kind::Word, "The ask's name, or the start of it."),
             ("text", Kind::Word, "The answer, or with withdraw the reason."),
+            ("from", Kind::Value, "Who gave the answer: the person you are passing on."),
+            ("own", Kind::Flag, "The answer is your own, and nobody gave it to you."),
             ("withdraw", Kind::Flag, "The ask no longer needs an answer."),
         ],
     },

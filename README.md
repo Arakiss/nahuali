@@ -101,7 +101,7 @@ nahuali update importer \
   --verified "cargo test, 42 passing"   # without this the update is recorded as only claimed
 nahuali ask "Ship behind a flag, or wait for the audit?" \
   --work importer --blocks "release 0.4" --recommends "behind a flag"
-nahuali answer k3f9q2 "Behind a flag."  # closes the ask. It is now a decision
+nahuali answer k3f9q2 "Behind a flag." --from ada   # you said it in the chat: it is kept as your decision
 ```
 
 This is what an agent reads when it starts.
@@ -130,7 +130,7 @@ DECIDED IN THE LAST 7 DAYS
 
 A board too long to be read at once is shortened, because the tools that run agents cut a long answer to its first lines. The cards last changed and the last decisions are whole, the others take a line, and work nobody touches is only named. `nahuali status --whole` says all of it.
 
-A piece of work is never set to "waiting on the person" by hand. It waits while an open ask names it and stops waiting when that ask is closed. An agent that answers an ask itself is shown as an agent.
+A piece of work is never set to "waiting on the person" by hand. It waits while an open ask names it and stops waiting when that ask is closed. An agent that closes one has to say whose the answer is: yours, passed on with `--from`, or its own, with `--own`, and then it is shown as decided by an agent.
 
 A question that has waited for more than a week is told apart, in one line, with any sign that it no longer matters: the work it held is finished, or a path it names is gone. Of 105 questions answered in a month of real work, half were answered within half an hour and nineteen in twenty within three days; later than that, hardly any was. Whoever finishes a piece of work is told of the question it held, because that is who knows what became of it. Nothing is answered or withdrawn by itself.
 
