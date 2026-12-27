@@ -23,7 +23,9 @@ with its one-line card, and what was decided in the last seven days. Read
 the decisions: an answer to a question you or another agent asked is there
 and nowhere else. "Nothing held yet" is a correct answer. Long texts are
 shown by their start: `nahuali show NAME` gives one card, ask, lesson or
-note whole. Work under QUIET has had no word in 14 days: do not take what
+note whole. Where there is a lot of work it is already cut to what can be read
+at once, so do not pipe it through `head`: the cards last changed are whole, the
+rest take a line or are only named, and `--whole` says all of it. Work under QUIET has had no word in 14 days: do not take what
 it says as true. If you know it is over, close it with `--status done`. A card marked
 `this session` is yours; one with a tag after the agent's name, as in
 `claude-code 0a41b6`, is another session's, and another agent may be on it.

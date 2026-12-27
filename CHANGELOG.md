@@ -6,6 +6,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **status:** a board too long to be read at once is shortened. Tools that run
+  agents cut a long answer to its first lines, and in a project of 96 pieces of
+  work the 37 KB it took were cut before the first of them. Now the cards last
+  changed and the last decisions are whole, the others take a line, and work
+  nobody touches is named: 13 KB, with all 96. `--whole` says all of it, and a
+  board that fits is as it was
+
 ## [0.13.1] - 2026-12-27
 
 ### Fixed
@@ -20,6 +29,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   with how many are left and what shows them. Thirty-two questions asked of real
   work took 171 KB to read and now take 113, and the longest answer went from
   24.9 to 8.9. `--json` gives the card whole, as before
+
+### Fixed
+
+- **keeper:** one is started at a time, and stop leaves none ([#35](https://github.com/Arakiss/nahuali/pull/35))
 
 ## [0.12.0] - 2026-12-27
 
