@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.14.2] - 2026-12-27
+
+### Fixed
+
+- **hook:** a message is read whole and the pipe is not waited for ([#38](https://github.com/Arakiss/nahuali/pull/38))
+
 ## [0.14.1] - 2026-12-27
 
 ### Fixed
@@ -334,7 +340,8 @@ arm64.
 - **Releases:** a version is cut, built and published by itself when a change
   that a user meets lands on `main`.
 
-[Unreleased]: https://github.com/Arakiss/nahuali/compare/v0.14.1...HEAD
+[Unreleased]: https://github.com/Arakiss/nahuali/compare/v0.14.2...HEAD
+[0.14.2]: https://github.com/Arakiss/nahuali/compare/v0.14.1...v0.14.2
 [0.14.1]: https://github.com/Arakiss/nahuali/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/Arakiss/nahuali/compare/v0.13.1...v0.14.0
 [0.13.1]: https://github.com/Arakiss/nahuali/compare/v0.13.0...v0.13.1
