@@ -1918,6 +1918,42 @@ fn recall_says_how_many_there_are_and_not_only_how_many_it_shows() {
 }
 
 #[test]
+fn an_answer_is_the_lines_that_answer_and_not_the_whole_card() {
+    let desk = Desk::new("lines");
+    let mut args: Vec<String> =
+        ["update", "importer", "--line", "reads four formats"].map(String::from).into();
+    for i in 0..30 {
+        args.extend(["--done".into(), format!("step {i} of the reader")]);
+    }
+    args.extend(
+        ["--done", "backups are encrypted", "--next", "restore an encrypted backup"].map(String::from),
+    );
+    desk.run(&args.iter().map(String::as_str).collect::<Vec<_>>()).ok();
+
+    let said = desk.run(&["recall", "encrypted backups"]).ok();
+    assert!(said.contains("moving · reads four formats"), "where it stands: {said}");
+    assert!(said.contains("done: backups are encrypted"), "{said}");
+    assert!(said.contains("next: restore an encrypted backup"), "{said}");
+    assert!(
+        !said.contains("step 7") && said.contains("+30 more lines · nahuali show atlas/importer"),
+        "{said}"
+    );
+    assert!(desk.run(&["show", "atlas/importer"]).ok().contains("step 7 of the reader"), "nothing is lost");
+    let whole = desk.run(&["recall", "encrypted backups", "--json"]).ok();
+    assert!(whole.contains("step 7 of the reader"), "a program gets it whole: {whole}");
+    // What many lines hold is said by the latest of them.
+    let said = desk.run(&["recall", "reader step"]).ok();
+    assert!(said.contains("step 29") && !said.contains("step 3 "), "{said}");
+
+    desk.run(&["update", "cover", "--line", "drawn", "--done", "the logo", "--next", "print it"]).ok();
+    let small = desk.run(&["recall", "logo"]).ok();
+    assert!(
+        small.contains("next: print it") && !small.contains("more lines"),
+        "a short card is whole: {small}"
+    );
+}
+
+#[test]
 fn work_nobody_touches_goes_quiet_and_does_not_fill_the_board() {
     let desk = Desk::new("quiet");
     desk.run(&["update", "importer", "--line", "ready"]).ok();

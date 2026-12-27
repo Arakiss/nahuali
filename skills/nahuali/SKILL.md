@@ -174,7 +174,9 @@ nahuali recall "audit date"
 
 Ask in a few words or in a sentence, in the language of the work. It returns
 cards, decisions, lessons and notes, each with who said it, how sure they
-were and when. "it said, 3 d ago: …" under a card is what it said then, not
+were and when. Of a long card it gives where it stands and the lines that
+answer; `+29 more lines` is the rest, and `nahuali show NAME` has it whole.
+"it said, 3 d ago: …" under a card is what it said then, not
 what is true now. "Nothing known" is a correct answer: say so instead of
 guessing. `--all` looks in every project.
 
