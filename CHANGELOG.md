@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-27
+
+### Fixed
+
+- every name the board gives leads to what it names ([#31](https://github.com/Arakiss/nahuali/pull/31))
+
 ## [0.11.0] - 2026-12-26
 
 A question nobody answers does not wait for ever in silence.
@@ -279,7 +285,8 @@ arm64.
 - **Releases:** a version is cut, built and published by itself when a change
   that a user meets lands on `main`.
 
-[Unreleased]: https://github.com/Arakiss/nahuali/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/Arakiss/nahuali/compare/v0.11.1...HEAD
+[0.11.1]: https://github.com/Arakiss/nahuali/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/Arakiss/nahuali/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/Arakiss/nahuali/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/Arakiss/nahuali/compare/v0.8.0...v0.9.0
