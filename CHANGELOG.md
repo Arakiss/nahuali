@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-27
+
 ### Added
 
 - **failing:** `nahuali failing --control N` leaves one session in N untold of what keeps failing, and compares by tool what both run into, with the range the numbers allow. Off until someone asks
@@ -375,7 +377,8 @@ arm64.
 - **Releases:** a version is cut, built and published by itself when a change
   that a user meets lands on `main`.
 
-[Unreleased]: https://github.com/Arakiss/nahuali/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/Arakiss/nahuali/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/Arakiss/nahuali/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/Arakiss/nahuali/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/Arakiss/nahuali/compare/v0.14.4...v0.15.0
 [0.14.4]: https://github.com/Arakiss/nahuali/compare/v0.14.3...v0.14.4
