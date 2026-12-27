@@ -2637,3 +2637,52 @@ fn a_question_nobody_answers_is_told_apart_and_doubted() {
     old.run(&["answer", &name, "it went out without one", "--withdraw"]).ok();
     assert!(old.run(&["dream"]).ok().contains("1 question has waited"));
 }
+
+#[test]
+fn the_board_leaves_when_asked_in_a_terminal_that_does_not_answer() {
+    use std::io::{Read, Write};
+    let desk = Desk::new("silent-terminal");
+    desk.run(&["update", "importer", "--line", "tests green"]).ok();
+    // `script` gives it a terminal, and says nothing when it is asked what
+    // that terminal can draw. Kitty's name is what makes it ask.
+    let mut script = desk.command(&desk.root.join("work"));
+    let board = script.get_program().to_os_string();
+    let mut inside = Command::new("script");
+    if cfg!(target_os = "macos") {
+        inside.args(["-q", "/dev/null"]).arg(board);
+    } else {
+        inside.arg("-qec").arg(board).arg("/dev/null");
+    }
+    script.env("NAHUALI_PROJECT", "atlas").env("TERM", "xterm-256color").env("TERM_PROGRAM", "kitty");
+    inside.current_dir(desk.root.join("work")).env_remove("TMUX");
+    for (name, value) in script.get_envs() {
+        match value {
+            Some(value) => inside.env(name, value),
+            None => inside.env_remove(name),
+        };
+    }
+    let mut child = inside
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("`script` is part of macOS and of util-linux");
+    let mut keys = child.stdin.take().unwrap();
+    let mut screen = child.stdout.take().unwrap();
+    let drawn = std::thread::spawn(move || {
+        let mut all = Vec::new();
+        let _ = screen.read_to_end(&mut all);
+        String::from_utf8_lossy(&all).into_owned()
+    });
+    // It hears the key once it has given up on the answer; until then the
+    // key may be taken for one, so it is said more than once.
+    let began = std::time::Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if began.elapsed() > std::time::Duration::from_secs(30) {
+            child.kill().unwrap();
+            panic!("it does not hear the key that closes it");
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        let _ = keys.write_all(b"q");
+    }
+    assert!(drawn.join().unwrap().contains("\u{1b}[?1049h"), "it was the board, on a screen of its own");
+}

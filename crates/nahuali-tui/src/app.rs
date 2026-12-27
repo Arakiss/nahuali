@@ -229,9 +229,9 @@ pub enum Graphics {
 }
 
 /// Decide from the environment alone. The capability query of
-/// `ratatui-image` leaves a stdin reader running when a terminal never
-/// answers (it then swallows keys and drops raw mode), so it only runs on
-/// terminals known to draw images: Kitty, Ghostty, WezTerm and iTerm2. Tern
+/// `ratatui-image` waits for an answer that a terminal may never give, so it
+/// only runs on terminals known to draw images: Kitty, Ghostty, WezTerm and
+/// iTerm2. One of them that does not answer gets half blocks. Tern
 /// answers as Kitty but draws no Unicode placeholders, so it skips the query
 /// and places images directly.
 /// `NAHUALI_TUI_GRAPHICS=query|direct|halfblocks` overrides the guess.
