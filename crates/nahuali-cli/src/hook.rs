@@ -485,7 +485,19 @@ fn pre_tool(
             said.push_str(", and it applies to what you are about to do\n");
         }
         let telling: Vec<&Lesson> = applies.iter().map(|a| a.lesson).collect();
-        let doubts = crate::dream::doubts(mind.state(), local, project, &telling, now);
+        // Only what this agent was told is here. How many others were is asked
+        // when a word alone brings a lesson, which is seldom.
+        let alone = telling.iter().any(|l| !l.plain_marks().is_empty());
+        let whole = alone
+            .then(|| Mind::open_as(mind.journal().clone().shown_anywhere(), Some(me.clone())).ok())
+            .flatten();
+        let doubts = match &whole {
+            Some(whole) => {
+                let same: Vec<&Lesson> = telling.iter().filter_map(|l| whole.state().lesson(&l.id)).collect();
+                crate::dream::doubts(whole.state(), local, project, &same, now)
+            }
+            None => crate::dream::doubts(mind.state(), local, project, &telling, now),
+        };
         for a in &applies {
             let doubts = doubts.get(&a.lesson.id);
             said.push_str(&text::lesson_block(a.lesson, &a.because, a.alike, doubts, now));

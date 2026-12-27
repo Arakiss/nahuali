@@ -6,6 +6,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+A lesson that everyone is told is a lesson nobody reads.
+
+### Added
+
+- **hooks:** a lesson that a word alone has brought to 20 agents in a week comes
+  with that doubt, and with the command that narrows it. In four days of real
+  work one such lesson was told 28 times, of the 68 that any was
+- **learn:** `--replaces NAME --when "WORDS"` without a rule keeps the rule and
+  changes only when it is told
+- **dream:** finds the lessons told too widely
+
 ## [0.11.1] - 2026-12-27
 
 ### Fixed

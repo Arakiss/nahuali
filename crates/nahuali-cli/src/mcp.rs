@@ -85,7 +85,11 @@ const TOOLS: &[Tool] = &[
         name: "learn",
         says: "Record a lesson from a failure and the moment it applies, so whoever is about to repeat it is told then.",
         takes: &[
-            ("rule", Kind::Word, "The lesson, as a rule."),
+            (
+                "rule",
+                Kind::Word,
+                "The lesson, as a rule. Empty, with replaces, to change only when an old one is told.",
+            ),
             ("moment", Kind::Value, "When it applies, in words: before spawning an agent in a worktree."),
             (
                 "when",

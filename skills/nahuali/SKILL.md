@@ -133,6 +133,10 @@ version, or a path in it is not on this machine. Do not follow it as it is.
 See which is true, as part of what you are doing, and leave it settled with
 the command it gives, so the next agent does not meet the same doubt.
 
+The doubt can also be about when it is told: one word alone brings it to
+everyone. If it has nothing to do with what you are doing, narrow it. The rule
+stays, only its moment changes: `nahuali learn --replaces NAME --when "bun install"`.
+
 ## When the memory says something has to be put right
 
 ```sh

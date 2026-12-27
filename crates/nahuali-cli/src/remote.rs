@@ -121,6 +121,12 @@ impl Remote {
         self
     }
 
+    /// Every showing again, of any session.
+    pub fn shown_anywhere(mut self) -> Self {
+        self.shown_in = None;
+        self
+    }
+
     /// Wait at most this long for a keeper: for callers that must not hold
     /// anyone up.
     pub fn patient(mut self, patience: Duration) -> Self {

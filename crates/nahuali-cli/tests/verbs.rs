@@ -2361,6 +2361,58 @@ fn a_doubt_comes_with_the_lesson_and_nobody_asks_for_it() {
 }
 
 #[test]
+fn a_lesson_one_word_brings_to_everyone_is_doubted_and_narrowed_without_saying_it_again() {
+    let desk = Desk::new("wide");
+    let (old, _) = learned(
+        &desk,
+        &[
+            "learn",
+            "Pin the tool to 2.0",
+            "--moment",
+            "when a project takes the tool",
+            "--when",
+            "forge",
+            "--when",
+            "forge.lock",
+            "--everywhere",
+        ],
+    );
+    let (exact, _) = learned(&desk, &["learn", "Sign what you publish", "--when", "forge publish"]);
+    for i in 0..19 {
+        let said = desk.before(&format!("s{i}"), "forge publish --all").to_string();
+        assert!(said.contains("Pin the tool") && !said.contains("in doubt"), "{i}: {said}");
+    }
+    assert!(!desk.run(&["dream"]).ok().contains("TOLD TOO WIDELY"));
+    desk.before("s19", "forge publish --all");
+    let said = desk.before("s20", "forge publish --all").to_string();
+    assert!(said.contains("in doubt: 20 agents were told of it") && said.contains("`forge`"), "{said}");
+    assert!(said.contains(&format!("nahuali learn --replaces {old} --when")), "{said}");
+    assert_eq!(said.matches("in doubt").count(), 1, "two words are a moment, however often it comes: {said}");
+    let found = desk.run(&["dream"]).ok();
+    assert!(found.contains("TOLD TOO WIDELY") && !found.contains(&exact), "{found}");
+    assert!(
+        found.contains(&format!("--replaces {old} --when \"forge.lock\" --when \"TWO")),
+        "a mark that is exact stays: {found}"
+    );
+
+    let nothing = desk.run(&["learn", "--replaces", &old]);
+    assert!(nothing.code == 2 && nothing.err.contains("say what changes"), "{}", nothing.err);
+    let (new, _) = learned(&desk, &["learn", "--replaces", &old, "--when", "forge add"]);
+    let kept = desk.run(&["show", &new]).ok();
+    assert!(kept.contains("Pin the tool to 2.0") && kept.contains("when a project takes the tool"), "{kept}");
+    let said = desk.before("s21", "forge publish --all").to_string();
+    assert!(!said.contains("Pin the tool") && said.contains("Sign what you publish"), "{said}");
+    assert!(desk.before("s21", "forge add left").to_string().contains("Pin the tool"));
+
+    // A moment that only repeated its words goes with the new ones.
+    let (old, _) = learned(&desk, &["learn", "Close the lid", "--when", "kiln"]);
+    let (new, _) = learned(&desk, &["learn", "--replaces", &old, "--when", "kiln fire"]);
+    assert!(desk.run(&["show", &new]).ok().contains("before `kiln fire`"));
+    let two = desk.run(&["learn", "--replaces", &new, "--replaces", &exact, "--when", "x y"]);
+    assert!(two.code == 2 && two.err.contains("says all that they said"), "{}", two.err);
+}
+
+#[test]
 fn a_question_nobody_answers_is_told_apart_and_doubted() {
     let desk = Desk::new("old-asks");
     let ago = |days: u64| {
