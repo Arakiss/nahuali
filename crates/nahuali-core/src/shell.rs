@@ -90,6 +90,113 @@ const LOOKS: &[&str] = &[
     "yq",
 ];
 
+/// Programs that change every file they are given. A tool that edits is
+/// among them: what it is about to do is written `Edit PATH`.
+const CHANGES: &[&str] = &[
+    "apply_patch",
+    "chmod",
+    "edit",
+    "emacs",
+    "mkdir",
+    "multiedit",
+    "nano",
+    "notebookedit",
+    "nvim",
+    "patch",
+    "rm",
+    "rmdir",
+    "rsync",
+    "sed",
+    "tee",
+    "touch",
+    "trash",
+    "truncate",
+    "unlink",
+    "vi",
+    "vim",
+    "write",
+];
+
+/// Programs that change the last thing they are given, and only read the rest.
+const CHANGES_LAST: &[&str] = &["cp", "install", "ln"];
+
+/// What `git` does to the files it is given.
+const GIT_CHANGES: &[&str] = &["add", "mv", "rm"];
+
+/// Verbs that ask and change nothing, whatever the program.
+const ASKS: &[&str] = &["doctor", "info", "list", "ls", "ps", "status", "version", "whoami"];
+
+/// Programs that run the script they are given.
+const RUNS: &[&str] =
+    &["bash", "bun", "bunx", "dash", "deno", "ksh", "node", "npx", "perl", "ruby", "sh", "uv", "uvx", "zsh"];
+
+/// Programs that run the rest of their words as a command.
+const LAUNCHES: &[&str] = &["caffeinate", "env", "nice", "time", "xargs"];
+
+impl Simple {
+    /// What this command is told to do: its verb, and the script or the verb
+    /// behind each `run` (`bun run dev run -- bun run db:migrate`).
+    pub fn verbs(&self) -> Vec<&str> {
+        let mut words = self.words.iter().skip(1).map(String::as_str).filter(|w| !w.starts_with('-'));
+        let mut verbs: Vec<&str> = words.next().into_iter().collect();
+        let mut behind = verbs.first().is_some_and(|w| *w == "run");
+        for word in words {
+            if behind {
+                verbs.push(word);
+            }
+            behind = word == "run";
+        }
+        verbs
+    }
+
+    /// Whether it only asks a program how things are: `tool status`.
+    pub fn asks(&self) -> bool {
+        let verb = self.words.iter().skip(1).find(|w| !w.starts_with('-'));
+        let flag = |w: &String| matches!(w.as_str(), "-h" | "-V" | "--version");
+        verb.is_some_and(|w| ASKS.contains(&w.as_str()) || w.starts_with("list_") || w.starts_with("get_"))
+            || self.words.iter().skip(1).any(flag)
+    }
+
+    /// The files this command runs or changes, not those it only reads: a
+    /// script that is given `packages/new/a.json` does nothing to it that can
+    /// be known from here.
+    pub fn acts_on(&self) -> Vec<&str> {
+        let mut words = self.words.as_slice();
+        while let Some((first, rest)) = words.split_first() {
+            if !LAUNCHES.contains(&base(first)) {
+                break;
+            }
+            // `nice -n 10 node a.mjs`: past its flags and their numbers.
+            let own =
+                rest.iter().take_while(|w| w.starts_with('-') || w.parse::<f64>().is_ok() || assigns(w));
+            words = &rest[own.count()..];
+        }
+        let Some((first, rest)) = words.split_first() else { return Vec::new() };
+        let mut on = vec![first.as_str()];
+        if self.looks {
+            return on;
+        }
+        let program = base(first).to_lowercase();
+        let mut given = rest.iter().map(String::as_str).filter(|w| !w.starts_with('-'));
+        match program.as_str() {
+            "mv" => on.extend(given),
+            "git" => {
+                if rest.iter().any(|w| GIT_CHANGES.contains(&w.as_str())) {
+                    on.extend(given);
+                }
+            }
+            name if CHANGES.contains(&name) => on.extend(given),
+            name if CHANGES_LAST.contains(&name) => on.extend(given.next_back()),
+            name if RUNS.contains(&name) || name.starts_with("python") => {
+                // `bun run film.ts`: the script is behind the verb.
+                on.extend(given.find(|w| !matches!(*w, "run" | "test" | "x")));
+            }
+            _ => {}
+        }
+        on
+    }
+}
+
 /// What `git` does when it changes nothing.
 const GIT_LOOKS: &[&str] = &[
     "blame",

@@ -210,6 +210,57 @@ fn in_order(mark: &[String], command: &Simple) -> bool {
     })
 }
 
+/// Whether a mark is the name of a file or a folder.
+fn is_file(mark: &str) -> bool {
+    mark.contains(['/', '.'])
+}
+
+/// Whether a mark is one plain word, which says little by itself: `bun` and
+/// `wait` are, `db:migrate` and `board-pdf` are names somebody gave.
+pub fn is_plain(mark: &str) -> bool {
+    let mark = mark.trim().trim_start_matches('-');
+    !mark.is_empty() && mark.chars().all(char::is_alphanumeric)
+}
+
+/// Whether a command is the moment that a mark of one word stands for.
+///
+/// One word says little: `bun` is in every command that runs it, and
+/// `packages/atlas` in every command that reads from there. So a file counts
+/// when it is run or changed. Any other name counts when it is what is done:
+/// the program, its verb, a flag, or a file that goes by it and is run or
+/// changed. And a plain word needs another one of the moment in the same
+/// command, for it is seldom the name of one thing only.
+fn alone(written: &str, mark: &str, moment: &str, command: &Simple) -> bool {
+    let on = command.acts_on();
+    if is_file(written) {
+        return on.iter().any(|on| names(&bare(on), mark));
+    }
+    let is = |word: &str| names(bare(word).rsplit('/').next().unwrap_or_default(), mark);
+    // `scripts/preflight.sh`, `CHANGELOG.md`: a file that goes by that name.
+    if !command.asks() && on.iter().any(|word| is_file(word) && is(word)) {
+        return true;
+    }
+    let program = on.first().is_some_and(|word| is(word));
+    let verbs = command.verbs();
+    let verb = verbs.iter().any(|w| is(w));
+    // `tool status` is nobody's moment, unless the mark is `status`.
+    if (command.looks && !program) || (command.asks() && !verb) {
+        return false;
+    }
+    let mut own = command.words.iter().skip(1).filter(|w| w.starts_with('-'));
+    if !(program || verb || own.any(|w| is(w))) {
+        return false;
+    }
+    if !is_plain(written) {
+        return true;
+    }
+    let own = sequence(mark);
+    let wanted = terms(moment);
+    // The folders a command works in say nothing of what it does.
+    let said: Vec<&str> = command.words.iter().map(String::as_str).filter(|w| !w.contains('/')).collect();
+    sequence(&said.join(" ")).iter().any(|word| !own.contains(word) && wanted.contains(word))
+}
+
 /// What someone is about to do.
 #[derive(Clone, Debug)]
 pub struct Doing {
@@ -237,8 +288,11 @@ impl Doing {
         Self { commands: shell::commands(text), terms: sequence(text), asked: true }
     }
 
-    fn has(&self, entry: &str) -> bool {
+    fn has(&self, entry: &str, moment: &str) -> bool {
         let mark: Vec<String> = entry.split_whitespace().map(bare).filter(|w| !w.is_empty()).collect();
+        if let ([one], false) = (mark.as_slice(), self.asked) {
+            return self.commands.iter().any(|command| alone(entry, one, moment, command));
+        }
         if self.commands.iter().any(|command| in_order(&mark, command)) {
             return true;
         }
@@ -259,7 +313,7 @@ impl Doing {
 /// has only one.
 pub fn marks(moment: &str, when: &[String], doing: &Doing) -> Option<Vec<String>> {
     if !when.is_empty() {
-        return when.iter().find(|entry| doing.has(entry)).map(|entry| vec![entry.clone()]);
+        return when.iter().find(|entry| doing.has(entry, moment)).map(|entry| vec![entry.clone()]);
     }
     let wanted = terms(moment);
     if wanted.is_empty() {
@@ -292,7 +346,7 @@ mod tests {
 
     /// Whether a mark is in a command about to run.
     fn mark(when: &str, command: &str) -> bool {
-        marks("x", &[when.to_string()], &Doing::command(command)).is_some()
+        marks("up", &[when.to_string()], &Doing::command(command)).is_some()
     }
 
     #[test]
@@ -321,6 +375,53 @@ mod tests {
     }
 
     #[test]
+    fn a_file_is_a_moment_when_it_is_run_or_changed() {
+        for does in [
+            "vim packages/maps/a.json",
+            "Edit /w/atlas/packages/maps/a.json",
+            "sed -i s/a/b/ packages/maps/a.json",
+            "echo x > packages/maps/a.json",
+            "cp draft.json packages/maps/a.json",
+            "git add docs packages/maps",
+            "nice -n 10 bun test packages/maps",
+            "bash packages/maps/build.sh",
+            "python3 -B packages/maps/check.py --all",
+        ] {
+            assert!(mark("packages/maps", does), "{does}");
+        }
+        for reads in [
+            "python3 show.py packages/maps/a.json",
+            "node draw.mjs ../side/packages/maps/a.json out.png",
+            "cp packages/maps/a.json /tmp/a.json",
+            "lsof +D packages/maps",
+        ] {
+            assert!(!mark("packages/maps", reads), "{reads}");
+        }
+    }
+
+    #[test]
+    fn a_plain_word_needs_another_of_its_moment() {
+        let told = |when: &str, moment: &str, command: &str| {
+            marks(moment, &[when.to_string()], &Doing::command(command)).is_some()
+        };
+        let moment = "before updating the dependencies with install";
+        assert!(told("bun", moment, "bun install"));
+        for other in ["bun test", "bun run draw", "bun /srv/install/draw.ts"] {
+            assert!(!told("bun", moment, other), "{other}");
+        }
+        assert!(told("detach", "before a checkout in a worktree", "git checkout --detach 1a2b3c"));
+        // A name that somebody gave is enough by itself.
+        assert!(told("db:migrate", "x", "bun run dev run -- bun run db:migrate"));
+        assert!(told("board-pdf", "x", "bun tools/board-pdf.ts board.json"));
+        assert!(told("CHANGELOG", "x", "vim CHANGELOG.md"));
+        assert!(!told("map-tool", "x", "map-tool status"), "asking how it is does nothing");
+        assert!(!told("map-tool", "x", "map-tool --version"));
+        assert!(told("map-tool", "x", "map-tool draw"));
+        // Whoever asks in words is answered as before.
+        assert!(marks(moment, &["bun".into()], &Doing::said("run bun")).is_some());
+    }
+
+    #[test]
     fn a_mark_is_a_phrase_in_its_order_and_almost_unbroken() {
         assert!(mark("cargo install", "PATH=x cargo install --path crates/cli --locked"));
         assert!(!mark("cargo install", "vim Cargo.toml && npm install"));
@@ -344,12 +445,13 @@ mod tests {
             "git log --grep migrate",
             "echo \"then migrate\"",
             "migrate --help",
+            "migrate status",
             "git commit -m \"migrate the last table\"",
             "WHERE=/srv/migrate make test",
         ] {
             assert!(!mark("migrate", looks), "{looks}");
         }
-        for does in ["cd x && ./migrate up", "URL=\"$(migrate status)\" make", "bash -c 'migrate up'"] {
+        for does in ["cd x && ./migrate up", "URL=\"$(migrate up)\" make", "bash -c 'migrate up'"] {
             assert!(mark("migrate", does), "{does}");
         }
         assert!(mark("git log", "git log -1"), "a mark that names what looks means it");

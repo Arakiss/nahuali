@@ -6,6 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **lessons:** a lesson is told when its moment is what is done, not when one of its words is somewhere in the command. A file or a folder counts when it is run or changed, not when it is read. A plain word (`bun`) needs another word of the moment in the same command. Asking a tool for its `status` or its version is nobody's moment. Of the 269 lessons told in 30 days of real work, 59% came with the act they are about; of those the new rule tells, 90%
+- **lessons:** one whose marks are all plain words is also listed by its moment at the start of a session, for a command may never bring it
+
 ## [0.14.4] - 2026-12-27
 
 ### Fixed

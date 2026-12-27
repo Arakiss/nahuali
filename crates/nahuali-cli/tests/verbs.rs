@@ -1106,16 +1106,21 @@ fn looking_at_the_words_of_a_lesson_does_not_bring_it() {
     {
         assert!(desk.before("s1", looks).is_null(), "{looks}");
     }
+    assert!(desk.before("s1", "python3 count.py i18n/es.json").is_null(), "nor does giving it to be read");
     assert!(!desk.before("s1", "sed -i s/a/b/ i18n/es.json").is_null(), "changing it does");
 }
 
 #[test]
-fn a_mark_of_one_word_is_said_to_come_often_and_the_most_told_come_first() {
+fn a_mark_of_one_word_is_said_to_need_another_and_the_most_told_come_first() {
     let desk = Desk::new("told-most");
     let one = desk.run(&["learn", "Pin the version", "--moment", "installing", "--when", "bun"]).ok();
-    assert!(one.contains("one word comes with every command that has it"), "{one}");
+    assert!(
+        one.contains("one plain word comes only with a command that has another word of the moment"),
+        "{one}"
+    );
     let two = desk.run(&["learn", "Say why", "--moment", "committing", "--when", "git commit"]).ok();
-    assert!(!two.contains("one word"), "{two}");
+    assert!(!two.contains("plain word"), "{two}");
+    assert!(desk.before("s0", "bun test").is_null(), "the tool alone is nobody's moment");
     for session in ["s1", "s2"] {
         assert!(!desk.before(session, "bun install").is_null());
     }
@@ -2495,7 +2500,7 @@ fn a_mark_no_command_has_does_not_hide_a_lesson() {
     let list = desk.run(&["learn", "Say it plainly", "--when", "copy, words, ui"]);
     assert!(list.code != 0 && list.err.contains("--when \"copy\" --when \"words\""), "{}", list.err);
     let one = desk.run(&["learn", "Draw small", "--when", "draw.sh"]).ok();
-    assert!(!one.contains("one word"), "a name of its own is no common word: {one}");
+    assert!(!one.contains("plain word"), "a name of its own is no common word: {one}");
 
     // Lists kept from before are told by their moment, as if they had no mark.
     let mut event: serde_json::Value =
@@ -2556,7 +2561,7 @@ fn a_lesson_one_word_brings_to_everyone_is_doubted_and_narrowed_without_saying_i
             "learn",
             "Pin the tool to 2.0",
             "--moment",
-            "when a project takes the tool",
+            "when a project takes the tool to publish",
             "--when",
             "forge",
             "--when",
