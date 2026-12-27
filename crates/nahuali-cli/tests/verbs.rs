@@ -716,6 +716,7 @@ fn a_hook_does_not_wait_for_the_memory_to_wake() {
     let cwd = desk.root.join("work");
     for kind in ["session-start", "pre-tool", "prompt"] {
         desk.run(&["stop"]).ok();
+        assert_eq!(desk.run(&["stop"]).ok(), "there was no keeper\n", "{kind}: the memory really is asleep");
         let input = serde_json::json!({
             "session_id": "s1", "cwd": cwd, "tool_name": "Bash", "tool_input": { "command": "bin/migrate up" },
         });
@@ -733,9 +734,7 @@ fn a_hook_does_not_wait_for_the_memory_to_wake() {
         assert!(took < std::time::Duration::from_millis(1000), "{kind} waited {took:?}");
         assert_eq!(said, "", "{kind}");
         // The keeper it started is there for whoever comes next.
-        let began = std::time::Instant::now();
         assert!(desk.run(&["status"]).ok().contains("importer"));
-        assert!(began.elapsed() > took, "{kind}: the memory really was asleep");
     }
     let told = desk.before("s2", "bin/migrate up");
     assert!(told.to_string().contains("Run the migration twice"), "once awake, a hook tells: {told}");
