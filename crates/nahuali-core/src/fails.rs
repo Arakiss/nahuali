@@ -45,9 +45,25 @@ pub fn sign(text: &str) -> Option<String> {
     // `PreToolUse:Bash hook error: …`: who refused it, and then why.
     let refused = lines().next().and_then(|line| line.split_once(" hook error: ")).map(|(_, why)| why);
     // Anything else a failed command printed is its own business.
-    let line = refused.or_else(|| lines().find(says))?;
+    let line = match refused {
+        Some(why) => unquoted(why),
+        None => {
+            let at = lines().position(|line| says(&line))?;
+            let line = lines().nth(at)?;
+            // `sh: this is why` and then `sh: parse error`: the first of the
+            // two is what tells one mistake from another.
+            match at
+                .checked_sub(1)
+                .and_then(|before| lines().nth(before))
+                .and_then(|why| same_teller(why, line))
+            {
+                Some((why, rest)) => format!("{}: {}", unquoted(why), unquoted(rest)),
+                None => unquoted(line),
+            }
+        }
+    };
     let mut said = String::new();
-    for word in unquoted(line).split_whitespace() {
+    for word in line.split_whitespace() {
         let word = plain(word);
         if word == GAP.to_string() && said.ends_with(GAP) {
             continue;
@@ -85,6 +101,20 @@ fn without_colour(text: &str) -> String {
     out
 }
 
+/// Two lines one program said one after the other, `zsh:1: …`: the first
+/// whole, and the second without who says it.
+fn same_teller<'a>(first: &'a str, second: &'a str) -> Option<(&'a str, &'a str)> {
+    let (teller, rest) = second.split_once(' ')?;
+    let same = teller.ends_with(':') && first.split_once(' ').is_some_and(|(who, _)| who == teller);
+    same.then_some((first, rest))
+}
+
+/// Whether what is between quotes is only signs, as in `near ')'`: it says
+/// what is wrong and can be nobody's.
+fn is_signs(quoted: &[char]) -> bool {
+    (1..=3).contains(&quoted.len()) && quoted.iter().all(char::is_ascii_punctuation)
+}
+
 /// The line with whatever is between quotes left out. An apostrophe inside
 /// a word quotes nothing.
 fn unquoted(line: &str) -> String {
@@ -103,8 +133,19 @@ fn unquoted(line: &str) -> String {
                 continue;
             }
         };
-        out.push(GAP);
-        match chars[i + 1..].iter().position(|c| *c == close) {
+        let rest = &chars[i + 1..];
+        // Shells quote as `this', which only the end of the line makes sure of.
+        let old = || (close == '`' && rest.last() == Some(&'\'')).then(|| rest.len() - 1);
+        let end = rest.iter().position(|c| *c == close).or_else(old);
+        match end {
+            Some(end) if is_signs(&rest[..end]) => {
+                out.extend(&chars[i..i + end + 2]);
+                i += end + 2;
+                continue;
+            }
+            _ => out.push(GAP),
+        }
+        match end {
             Some(end) => i += end + 2,
             // Never closed: the rest is what was quoted.
             None => break,
@@ -175,6 +216,31 @@ mod tests {
         assert_eq!(sign("Exit code 1"), None);
         assert_eq!(sign("Exit code 1\n12"), None);
         assert_eq!(sign(""), None);
+    }
+
+    #[test]
+    fn why_a_program_failed_is_kept_with_what_it_says_last() {
+        let sign_of = |name: &str| {
+            sign(&format!(
+                "Exit code 1\n(eval):3: defining function based on alias `{name}'\n(eval):3: parse error near `()'"
+            ))
+            .unwrap()
+        };
+        assert_eq!(sign_of("g"), "…: defining function based on alias …: parse error near `()'");
+        assert_eq!(sign_of("g"), sign_of("rd"), "whatever it was called");
+        assert!(is_about("defining function based on alias", &sign_of("g")), "a lesson about it is found");
+        assert_ne!(sign("zsh: parse error near `)'"), sign("zsh: parse error near `do'"), "two mistakes");
+        // Another's words are not taken along, nor what only looks like a sign.
+        assert_eq!(
+            sign("ada: hello there everyone\nerror: the branch is not there").unwrap(),
+            "error: the branch is not there"
+        );
+        for text in [
+            "error: could not read the text `my boys' secret",
+            "error: could not read the text `it's secret`",
+        ] {
+            assert!(!sign(text).unwrap().contains("secret"), "{text}");
+        }
     }
 
     #[test]
