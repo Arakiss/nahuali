@@ -774,6 +774,34 @@ fn many_that_find_the_memory_asleep_start_one_keeper_and_stop_leaves_none() {
 }
 
 #[test]
+fn the_keeper_does_not_hold_a_pipe_of_whoever_started_it() {
+    let desk = Desk::new("held-pipe");
+    desk.run(&["update", "importer", "--line", "tests green"]).ok();
+    desk.run(&["stop"]).ok();
+    let command = desk.command(&desk.root.join("work"));
+    let mut shell = Command::new("sh");
+    // What is read here is the pipe on 3, and it ends when nobody has it.
+    shell.args(["-c", "\"$0\" status 3>&1 >/dev/null"]).arg(command.get_program());
+    shell.current_dir(desk.root.join("work")).env("NAHUALI_PROJECT", "atlas");
+    for (name, value) in command.get_envs() {
+        match value {
+            Some(value) => shell.env(name, value),
+            None => shell.env_remove(name),
+        };
+    }
+    let began = std::time::Instant::now();
+    let out = shell.output().unwrap();
+    let took = began.elapsed();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        desk.run(&["stop"]).ok(),
+        "the keeper left\n",
+        "it was there, and it is not what was waited for"
+    );
+    assert!(took < std::time::Duration::from_secs(15), "the pipe was held for {took:?}");
+}
+
+#[test]
 fn a_hook_answers_a_whole_message_though_the_pipe_stays_open() {
     use std::io::Write;
     let desk = Desk::new("open-pipe");
