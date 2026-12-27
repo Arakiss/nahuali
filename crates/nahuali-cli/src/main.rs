@@ -53,6 +53,7 @@ nahuali: a working memory for a person and their agents
 
 status
   --all                       every project (nothing private to another project)
+  --whole                     every card and question whole, however long that is
   --json                      one JSON object
 
 update WORK
@@ -301,7 +302,7 @@ fn verb(name: &str) -> Option<Verb> {
 }
 
 fn status(argv: &[String]) -> Result<String, Failure> {
-    let args = parse(argv, &[], &["all", "json"])?;
+    let args = parse(argv, &[], &["all", "json", "whole"])?;
     let [] = words(&args, "status takes no words")?;
     let mind = open(&args)?;
     let project = env::project(args.value("project")).map_err(Failure::Usage)?;
@@ -314,7 +315,11 @@ fn status(argv: &[String]) -> Result<String, Failure> {
         newer: mind.newer,
         me: &me(&args),
     };
-    Ok(if args.has("json") { format!("{}\n", report.json()) } else { report.text() })
+    Ok(match () {
+        () if args.has("json") => format!("{}\n", report.json()),
+        () if args.has("whole") => report.whole(),
+        () => report.text(),
+    })
 }
 
 fn update(argv: &[String]) -> Result<String, Failure> {

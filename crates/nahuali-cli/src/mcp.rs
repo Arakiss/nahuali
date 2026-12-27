@@ -40,7 +40,10 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "status",
         says: "Where this project stands: questions waiting on the person, each piece of work with its one-line card, and what was decided lately. Read it before starting.",
-        takes: &[("all", Kind::Flag, "Every project, without what is private to another one.")],
+        takes: &[
+            ("all", Kind::Flag, "Every project, without what is private to another one."),
+            ("whole", Kind::Flag, "Every card whole, however long that is."),
+        ],
     },
     Tool {
         name: "update",

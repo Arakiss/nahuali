@@ -128,6 +128,8 @@ DECIDED IN THE LAST 7 DAYS
               decided by ada · 3 h ago
 ```
 
+A board too long to be read at once is shortened, because the tools that run agents cut a long answer to its first lines. The cards last changed and the last decisions are whole, the others take a line, and work nobody touches is only named. `nahuali status --whole` says all of it.
+
 A piece of work is never set to "waiting on the person" by hand. It waits while an open ask names it and stops waiting when that ask is closed. An agent that answers an ask itself is shown as an agent.
 
 A question that has waited for more than a week is told apart, in one line, with any sign that it no longer matters: the work it held is finished, or a path it names is gone. Of 105 questions answered in a month of real work, half were answered within half an hour and nineteen in twenty within three days; later than that, hardly any was. Whoever finishes a piece of work is told of the question it held, because that is who knows what became of it. Nothing is answered or withdrawn by itself.
@@ -174,7 +176,7 @@ With `nahuali setup --hooks` this runs by itself before each command in Claude C
 
 Agents repeat each other's mistakes, and hardly ever write them down. Over 28 days of real work, 48% of the commands that failed did so in a way that had already stopped three other agents.
 
-With the hooks in Claude Code, Codex and Antigravity, Nahuali hears each failure and keeps **one line of what the error says, without its names, paths, numbers and quotes**. When three agents on a project, or three projects, have run into the same one:
+With the hooks in Claude Code, Codex and Antigravity, Nahuali hears each failure and keeps **one line of what the error says, without its names, paths, numbers and quotes**. When a shell says the cause in one line and what came of it in the next, both are kept. When three agents on a project, or three projects, have run into the same one:
 
 - every agent that starts there is told, in Claude Code also those started within a session: at most five lines;
 - one it has just happened to is told how often it happens, once, and asked to leave what avoids it;
@@ -287,6 +289,7 @@ A question is asked in a few words or in a sentence, in English or in Spanish. R
 | Every word first | What holds all you asked for comes first. The rest is apart, under CLOSE, and says which words it holds or how alike it is |
 | A rare word counts more | A ticket number says more than "the client". What holds too little of the question is not offered |
 | The past says it is the past | `it said, 6 d ago` stands under what is true now, never in its place |
+| The lines that answer | Of a long card it gives where it stands and the lines with most of what was asked, then how many are left and the command that shows them. `--json` gives the card whole |
 | Nothing is a normal answer | "Nothing known" is what an agent is told to repeat instead of guessing |
 | Private stays private | Nothing private to another project is ever offered |
 

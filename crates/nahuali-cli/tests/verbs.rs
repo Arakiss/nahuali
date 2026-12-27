@@ -687,6 +687,63 @@ fn the_start_of_a_session_stays_small_however_much_work_is_held() {
 }
 
 #[test]
+fn a_board_too_long_to_be_read_names_all_and_shows_the_latest_whole() {
+    let desk = Desk::new("long-board");
+    let long = "the reader takes the four formats and the review of the borders is left for later ".repeat(3);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let at = |days: u64| nahuali_core::Time(now - days * 86_400).rfc3339();
+    let mut lines = String::new();
+    for i in 0..60_u64 {
+        let days = if i < 25 { i / 5 } else { 20 + i };
+        lines.push_str(&format!(
+            "{}\n",
+            serde_json::json!({ "v": 1, "id": format!("01{i:024}"), "at": at(days), "by": { "agent": "builder" },
+                "project": "atlas", "sure": "claimed", "what": { "work": { "work": format!("region-{i}"),
+                "line": format!("{i}: {long}"), "done": [long], "next": [long] } } })
+        ));
+    }
+    for i in 0..12_u64 {
+        for (n, what) in [
+            (100 + i, serde_json::json!({ "ask": { "ask": format!("ask{i:03}"), "question": long } })),
+            (
+                200 + i,
+                serde_json::json!({ "answer": { "ask": format!("ask{i:03}"), "text": format!("ink {i}") } }),
+            ),
+        ] {
+            let event = serde_json::json!({ "v": 1, "id": format!("01{n:024}"), "at": at(1), "by": { "agent": "builder" },
+                "project": "atlas", "sure": "claimed", "what": what });
+            lines.push_str(&format!("{event}\n"));
+        }
+    }
+    std::fs::create_dir_all(desk.home().join("log")).unwrap();
+    std::fs::write(desk.home().join("log").join("a.jsonl"), lines).unwrap();
+
+    let board = desk.run(&["status"]).ok();
+    assert!(board.len() < 12_000, "{} bytes", board.len());
+    assert!(board.starts_with("atlas · 0 waiting on the person · 60 pieces of work"), "{board}");
+    for i in 0..60 {
+        let name = format!("region-{i}");
+        let named = board.split(|c: char| !(c.is_alphanumeric() || c == '-')).any(|w| w == name);
+        assert!(named, "{name} is not there: {board}");
+    }
+    assert_eq!(board.matches("answer: ink").count(), 8, "{board}");
+    assert!(
+        (0..12).all(|i| board.contains(&format!("ask:ask{i:03}"))),
+        "every decision by its name: {board}"
+    );
+    let (whole, rest) = board.split_once("\nMORE WORK").expect("the others");
+    assert!(whole.contains("region-0 ") && whole.contains("next: "), "{whole}");
+    assert!(!rest.contains("next: ") && rest.contains("QUIET (35 pieces of work"), "{rest}");
+    let all = desk.run(&["status", "--whole"]).ok();
+    assert_eq!(all.matches("next: ").count(), 25, "and every card whole for whoever asks: {all}");
+
+    let small = Desk::new("short-board");
+    small.run(&["update", "importer", "--line", "tests green"]).ok();
+    let board = small.run(&["status"]).ok();
+    assert_eq!(board, small.run(&["status", "--whole"]).ok(), "a board that fits is as it was");
+}
+
+#[test]
 fn many_that_find_the_memory_asleep_start_one_keeper_and_stop_leaves_none() {
     let desk = Desk::new("one-keeper");
     desk.run(&["update", "importer", "--line", "tests green"]).ok();

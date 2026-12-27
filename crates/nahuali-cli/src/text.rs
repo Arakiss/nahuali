@@ -85,9 +85,81 @@ impl Report<'_> {
         parts.join(" · ")
     }
 
-    pub fn text(&self) -> String {
+    /// Where the project stands, all of it.
+    pub fn whole(&self) -> String {
         let (works, decided) = (self.works(), self.decided());
         self.board(&works, &decided, (0, 0), false)
+    }
+
+    /// Where the project stands, in what whoever asks will get to read. Tools
+    /// that run agents cut a long answer to its first lines, and the work is
+    /// not in them: of 37 KB, one showed the first two. So when it is long,
+    /// the cards last changed are whole, the others take a line, and work
+    /// nobody touches is only named. Nothing is left out without a name.
+    pub fn text(&self) -> String {
+        let whole = self.whole();
+        if whole.len() <= FITS {
+            return whole;
+        }
+        let (quiet, open): (Vec<&Work>, Vec<&Work>) = self.works().into_iter().partition(|w| self.quiet(w));
+        let mut latest = open.clone();
+        latest.sort_by_key(|w| std::cmp::Reverse(w.marks.at));
+        let is_in = |some: &[&Work], one: &Work| some.iter().any(|w| std::ptr::eq(*w, one));
+        let mut shown: Vec<&Work> = Vec::new();
+        for work in latest {
+            shown.push(work);
+            // One card is always shown, however long it is.
+            if shown.len() > 1 && self.works_text(&shown).len() > CARDS {
+                shown.pop();
+                break;
+            }
+        }
+        // In the order of the board: what needs somebody comes first.
+        let (shown, others): (Vec<&Work>, Vec<&Work>) = open.into_iter().partition(|w| is_in(&shown, w));
+        let decided = self.decided();
+        let (last, earlier) = decided.split_at(decided.len().min(DECISIONS));
+        let mut out = self.board(&shown, last, (others.len() + quiet.len(), earlier.len()), true);
+        if !earlier.is_empty() {
+            out.push_str("\nDECIDED BEFORE THOSE (`nahuali show NAME` gives the answer)\n");
+            for ask in earlier {
+                let Some((how, marks)) = &ask.closed else { continue };
+                let name = format!("{}ask:{}", self.place(&ask.marks), ask.id);
+                let how = if matches!(how, Closed::Answered(_)) { "answered" } else { "withdrawn" };
+                let (ago, question) = (marks.at.ago(self.now), start(&ask.question, GLANCE));
+                out.push_str(&format!("  {name}  {how} · {ago} · {question}\n"));
+            }
+        }
+        if !others.is_empty() {
+            out.push_str("\nMORE WORK (one line each; `nahuali show NAME` gives a card whole)\n");
+            for work in others {
+                let name = format!("{}{}", self.place(&work.marks), work.slug);
+                let standing = match self.state.standing_at(work, self.now) {
+                    Standing::Blocked(why) => format!("blocked by {}", start(&why, GLANCE)),
+                    other => other.word().to_string(),
+                };
+                let line = start(&work.line, GLANCE);
+                out.push_str(&format!("  {name}  {standing} · {} · {line}\n", work.marks.at.ago(self.now)));
+            }
+        }
+        if !quiet.is_empty() {
+            out.push_str(&format!(
+                "\nQUIET ({} nobody has touched in 14 days; what they say may not be true)\n",
+                crate::more::count(quiet.len(), "piece of work", "pieces of work")
+            ));
+            let mut line = String::new();
+            for work in &quiet {
+                let name = format!("{}{}", self.place(&work.marks), work.slug);
+                if !line.is_empty() && line.chars().count() + name.chars().count() > WIDE {
+                    out.push_str(&format!("  {line},\n"));
+                    line.clear();
+                }
+                line.push_str(if line.is_empty() { "" } else { ", " });
+                line.push_str(&name);
+            }
+            out.push_str(&format!("  {line}\n"));
+        }
+        out.push_str("\nShortened to be read at once: `nahuali status --whole` says all of it\n");
+        out
     }
 
     /// What a session is shown when it starts: every open ask, and only as
@@ -447,6 +519,16 @@ impl Report<'_> {
 fn lines(n: usize) -> String {
     if n == 1 { "1 line".to_string() } else { format!("{n} lines") }
 }
+
+/// The longest board that is given whole, in bytes: a tool that runs agents
+/// cuts what it shows them somewhere past this.
+const FITS: usize = 12_000;
+/// How much of a longer one goes to whole cards.
+const CARDS: usize = 4_000;
+/// How many decisions of a longer one are whole, the latest.
+const DECISIONS: usize = 8;
+/// How long a line of names is.
+const WIDE: usize = 110;
 
 /// How much of a text is shown where many are shown together.
 const SHOWN: usize = 280;
