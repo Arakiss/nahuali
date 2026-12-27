@@ -417,6 +417,7 @@ impl<J: Journal> Mind<J> {
     /// One that takes the place of others reaches wherever they did: a
     /// correction that reached less would leave the old one being told.
     pub fn learn(&mut self, mut sig: Signature, mut new: NewLesson) -> Result<Lesson, Error> {
+        let same_rule = new.rule.trim().is_empty();
         let old = self.replaced(&mut sig, &mut new)?;
         let rule = said("a lesson", &new.rule, TEXT)?;
         let moment = said("the moment it applies", &new.moment, LINE)?;
@@ -453,7 +454,15 @@ impl<J: Journal> Mind<J> {
             everywhere: new.everywhere,
             stop: new.stop,
         };
-        self.write(sig.clone(), What::Learn(learn))?;
+        let mut signed = sig.clone();
+        // A rule that was not said again is still whose it was: the agent that
+        // narrows when it is told passes it on.
+        if let (true, [one], Actor::Agent(by)) = (same_rule, old.as_slice(), &sig.who)
+            && let Actor::Person(from) | Actor::Reported { from, .. } = &one.marks.who
+        {
+            signed.who = Actor::Reported { by: by.clone(), from: from.clone() };
+        }
+        self.write(signed, What::Learn(learn))?;
         for lesson in old {
             sig.entropy = sig.entropy.wrapping_add(1);
             sig.project = lesson.marks.project;
