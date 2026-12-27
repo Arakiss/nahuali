@@ -187,9 +187,28 @@ impl Remote {
             || self.home.join("local").join("server.json").exists()
     }
 
-    fn start(&self) -> io::Result<Child> {
-        STARTED.store(true, Ordering::Relaxed);
+    /// The file whose lock a keeper started by a command has while it lives.
+    fn turn(&self) -> std::path::PathBuf {
+        self.home.join("local").join("keeper.lock")
+    }
+
+    /// Whether a keeper that a command started is alive: starting, answering
+    /// or leaving.
+    fn alive(&self) -> bool {
+        std::fs::File::open(self.turn()).is_ok_and(|turn| turn.try_lock_shared().is_err())
+    }
+
+    /// Start a keeper, or nothing when there is one alive: it will answer, or
+    /// it is leaving and the next try starts another. Of several commands that
+    /// find the memory asleep, one starts it. A second keeper would wait for
+    /// the database, and take it when the first was told to leave.
+    fn start(&self) -> io::Result<Option<Child>> {
         std::fs::create_dir_all(self.home.join("local"))?;
+        let turn = std::fs::OpenOptions::new().create(true).append(true).open(self.turn())?;
+        if turn.try_lock().is_err() {
+            return Ok(None);
+        }
+        STARTED.store(true, Ordering::Relaxed);
         let log = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -198,12 +217,15 @@ impl Remote {
             .arg("serve")
             .arg("--home")
             .arg(&self.home)
-            .stdin(Stdio::null())
+            // The lock goes with the open file, and the keeper has it open
+            // until its process ends, however it ends.
+            .stdin(turn)
             .stdout(Stdio::null())
             .stderr(log)
             // Its own group: closing the command that started it does not stop it.
             .process_group(0)
             .spawn()
+            .map(Some)
     }
 
     fn once(&self, request: &Value) -> io::Result<Value> {
@@ -245,7 +267,7 @@ impl Remote {
                         attempt - *at >= RESTART && child.try_wait().ok().flatten().is_some()
                     });
                     if again {
-                        started = Some((self.start()?, attempt));
+                        started = self.start()?.map(|child| (child, attempt));
                     }
                     if self.hasty {
                         return Err(waking());
@@ -287,13 +309,17 @@ impl Remote {
     /// reach the keeper that is leaving, which still reads the memory as it
     /// was set up before, instead of a new one.
     pub fn stop(&self) -> bool {
-        if self.once(&json!({ "op": "stop", "stamp": stamp() })).is_err() {
-            return false;
-        }
         let deadline = Instant::now() + self.patience;
+        // One that is still starting is told as soon as it can hear.
+        while self.once(&json!({ "op": "stop", "stamp": stamp() })).is_err() {
+            if !self.alive() || Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(STEP);
+        }
         // It has left when the database is closed, not when it stops
         // answering: whoever copies or moves the memory next needs it whole.
-        while (self.answers() || self.holder().is_some()) && Instant::now() < deadline {
+        while (self.answers() || self.holder().is_some() || self.alive()) && Instant::now() < deadline {
             std::thread::sleep(STEP);
         }
         true
