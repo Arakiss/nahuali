@@ -33,7 +33,6 @@
 //! a session waits, a fraction of a second: what is not said there is not
 //! said at all.
 
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -178,9 +177,10 @@ fn take_held(local: &std::path::Path, tool: Tool, session: Option<&str>) -> Opti
 
 pub fn hook(argv: &[String]) -> Result<String, Failure> {
     let kind = argv.first().map(String::as_str).unwrap_or_default();
-    let mut input = String::new();
-    let _ = std::io::stdin().read_to_string(&mut input);
-    let input: Value = serde_json::from_str(&input).unwrap_or(Value::Null);
+    // One message, and not all there is until the pipe is closed: another
+    // process may have it open too, and the agent waits for this one.
+    let mut messages = serde_json::Deserializer::from_reader(std::io::stdin().lock()).into_iter::<Value>();
+    let input = messages.next().and_then(Result::ok).unwrap_or(Value::Null);
     Ok(run(kind, &input, argv.get(1).map(String::as_str)).unwrap_or_default())
 }
 
