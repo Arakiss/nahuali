@@ -618,6 +618,7 @@ pub fn thing_block(thing: &Thing, wide: bool, alike: Option<f64>, now: Time) -> 
         }
         "decision" => format!("decided by {}", said(&thing.marks, now)),
         "ask" => format!("asked by {}", said(&thing.marks, now)),
+        "withdrawn" => format!("by {}", said(&thing.marks, now)),
         _ => said(&thing.marks, now),
     };
     if wide && thing.kind != "work" {

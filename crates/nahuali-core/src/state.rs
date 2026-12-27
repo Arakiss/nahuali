@@ -183,6 +183,7 @@ pub struct Applies<'a> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Thing {
     /// `work:atlas/importer`, `ask:k3f9q2`, `decision:k3f9q2`, `lesson:…`, `note:…`.
+    /// A question that was withdrawn is still an `ask:`.
     pub key: String,
     pub kind: &'static str,
     /// The first line shown for it.
@@ -584,8 +585,8 @@ impl State {
         notes
     }
 
-    /// Everything held that can be searched for. What was withdrawn,
-    /// retired or forgotten is not among it.
+    /// Everything held that can be searched for. What was retired or
+    /// forgotten is not among it.
     pub fn things(&self) -> Vec<Thing> {
         let mut things = Vec::new();
         for work in self.works.values() {
@@ -629,7 +630,15 @@ impl State {
                     marks: marks.clone(),
                     everywhere: false,
                 }),
-                Some((Closed::Withdrawn(_), _)) => {}
+                // Why a question stopped mattering is often what was decided.
+                Some((Closed::Withdrawn(why), marks)) => things.push(Thing {
+                    key: format!("ask:{}", ask.id),
+                    kind: "withdrawn",
+                    title: ask.question.clone(),
+                    detail: vec![format!("withdrawn: {why}")],
+                    marks: marks.clone(),
+                    everywhere: false,
+                }),
             }
         }
         for lesson in self.lessons.values().filter(|l| l.in_force()) {

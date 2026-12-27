@@ -72,7 +72,7 @@ on it, and find the answer in `nahuali status` later.
 `nahuali answer ASK "text"` closes an ask and makes it a decision. Answers
 are the person's to give. Answer one yourself only to record what the
 person told you in conversation, and say so in the text. If the question no
-longer matters: `nahuali answer ASK "why" --withdraw`.
+longer matters: `nahuali withdraw ASK "why"`.
 
 A question asked more than a week ago will probably not be answered on the
 board. If what you know now settles it (the work was finished another way,
