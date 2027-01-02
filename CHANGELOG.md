@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.18.0] - 2027-01-02
+
+### Added
+
+- what is known of a project reaches whoever works on it ([#46](https://github.com/Arakiss/nahuali/pull/46))
+
 ## [0.17.0] - 2026-12-27
 
 ### Added
@@ -377,7 +383,8 @@ arm64.
 - **Releases:** a version is cut, built and published by itself when a change
   that a user meets lands on `main`.
 
-[Unreleased]: https://github.com/Arakiss/nahuali/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/Arakiss/nahuali/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/Arakiss/nahuali/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/Arakiss/nahuali/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/Arakiss/nahuali/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/Arakiss/nahuali/compare/v0.14.4...v0.15.0
