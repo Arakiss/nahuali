@@ -686,3 +686,59 @@ fn an_ask_waits_on_whoever_it_names_or_on_the_askers_person() {
     let ask = m.state().ask("old001").unwrap();
     assert!(ask.is_for("ada") && ask.is_for("bob"));
 }
+
+fn note(text: &str) -> NewNote {
+    NewNote { text: text.into(), ..NewNote::default() }
+}
+
+#[test]
+fn a_project_that_changes_its_name_keeps_what_it_knew_and_can_have_it_back() {
+    let mut m = mind();
+    m.update(agent(0, "atlas"), card("importer", "parser done")).unwrap();
+    m.ask(agent(1, "atlas"), question("Ship behind a flag?", Some("importer"))).unwrap();
+    m.note(Signature { private: true, ..agent(2, "atlas") }, note("the cover is never blue")).unwrap();
+    assert!(m.state().notes(Scope::Project("borealis")).is_empty());
+
+    m.rename(agent(3, "borealis"), "atlas").unwrap();
+    for name in ["borealis", "atlas"] {
+        assert_eq!(m.state().works(Scope::Project(name), Time::from_millis(T0)).len(), 1, "{name}");
+        assert_eq!(m.state().notes(Scope::Project(name)).len(), 1, "what was private is still of it");
+        assert_eq!(m.state().asks_on(name, "importer").len(), 1, "{name}");
+    }
+    assert_eq!(m.state().work("atlas", "importer").unwrap().marks.project, "borealis");
+
+    // Whoever still says the old name speaks of the same project.
+    m.update(agent(4, "atlas"), card("importer", "released")).unwrap();
+    assert_eq!(m.state().work("borealis", "importer").unwrap().line, "released");
+    assert!(m.events().iter().any(|e| e.project == "atlas"), "nothing written was changed");
+
+    m.rename(agent(5, "atlas"), "atlas").unwrap();
+    assert!(m.state().work("borealis", "importer").is_none());
+    assert_eq!(m.state().work("atlas", "importer").unwrap().line, "released");
+}
+
+#[test]
+fn names_that_follow_one_another_never_go_round() {
+    let mut m = mind();
+    m.update(agent(0, "atlas"), card("importer", "parser done")).unwrap();
+    m.rename(agent(1, "borealis"), "atlas").unwrap();
+    m.rename(agent(2, "cobalt"), "borealis").unwrap();
+    assert_eq!(m.state().called("atlas"), "cobalt");
+    assert_eq!(m.state().was_called("cobalt"), ["atlas", "borealis"]);
+    // Back to the first name of all.
+    m.rename(agent(3, "atlas"), "cobalt").unwrap();
+    for name in ["atlas", "borealis", "cobalt"] {
+        assert_eq!(m.state().called(name), "atlas", "{name}");
+    }
+    assert!(m.state().work("cobalt", "importer").is_some());
+}
+
+#[test]
+fn a_name_nobody_used_or_already_taken_is_refused() {
+    let mut m = mind();
+    m.update(agent(0, "atlas"), card("importer", "parser done")).unwrap();
+    assert!(matches!(m.rename(agent(1, "borealis"), "atals"), Err(Error::NoSuch { .. })));
+    assert!(matches!(m.rename(agent(1, "atlas"), "atlas"), Err(Error::SameProject { .. })));
+    m.rename(agent(2, "borealis"), "atlas").unwrap();
+    assert!(matches!(m.rename(agent(3, "borealis"), "atlas"), Err(Error::SameProject { .. })));
+}

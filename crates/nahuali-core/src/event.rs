@@ -197,6 +197,14 @@ pub struct Forget {
     pub why: String,
 }
 
+/// The project of the event had another name before: whatever was said under
+/// it, before or since, is of this one. A project said to have had its own
+/// name has it back.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rename {
+    pub was: String,
+}
+
 /// Lessons were shown to someone about to act. Written by the machine.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Shown {
@@ -227,6 +235,7 @@ pub enum What {
     Retire(Retire),
     Note(NoteNew),
     Forget(Forget),
+    Rename(Rename),
     Shown(Shown),
     /// A kind this version does not know. Read, never written.
     #[serde(skip_serializing)]

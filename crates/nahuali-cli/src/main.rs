@@ -45,6 +45,8 @@ nahuali: a working memory for a person and their agents
   nahuali note \"TEXT\" …       keep something worth knowing
   nahuali recall \"ABOUT\"      what is known about something; may be nothing
   nahuali show NAME           one card, ask, lesson or note whole, as the board names it, and how it got there
+  nahuali rename OLD [NEW]    a project changed its name: NEW, or this one, keeps what OLD held, and
+                              nothing written changes (`rename OLD OLD` gives it back)
   nahuali where               where the memory lives, which project this is, who you are
   nahuali doctor              whether every part is right, and what to do about the ones that are not
   nahuali compact             write the memory again without what it no longer needs, and without the
@@ -221,6 +223,12 @@ pub(crate) fn me_at(home: &std::path::Path) -> String {
     team::Server::read(home).map_or_else(env::person, |server| server.name)
 }
 
+/// The project spoken of, by what it is called now.
+pub(crate) fn here(args: &Args, mind: &Mind<Remote>) -> Result<String, Failure> {
+    let project = env::project(args.value("project")).map_err(Failure::Usage)?;
+    Ok(mind.state().called(&project).to_string())
+}
+
 fn me(args: &Args) -> String {
     env::home(args.value("home")).map_or_else(|_| env::person(), |home| me_at(&home))
 }
@@ -291,6 +299,7 @@ fn verb(name: &str) -> Option<Verb> {
         "note" => more::note,
         "recall" => more::recall,
         "forget" => more::forget,
+        "rename" => more::rename,
         "hook" => hook::hook,
         "mcp" => mcp::mcp,
         "setup" => setup::setup,
@@ -309,7 +318,7 @@ fn status(argv: &[String]) -> Result<String, Failure> {
     let args = parse(argv, &[], &["all", "json", "whole"])?;
     let [] = words(&args, "status takes no words")?;
     let mind = open(&args)?;
-    let project = env::project(args.value("project")).map_err(Failure::Usage)?;
+    let project = here(&args, &mind)?;
     let report = text::Report {
         state: mind.state(),
         scope: if args.has("all") { Scope::AllFrom(&project) } else { Scope::Project(&project) },

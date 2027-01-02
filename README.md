@@ -208,6 +208,10 @@ A failure that three in four of those told run into all the same is no mistake o
 | It can be off | `NAHUALI_FAILURES=off` |
 | Claude Code, Codex and Antigravity | It is read from the record each keeps of its own session. How one tool fails says little to an agent of another, so each hears of its own. The lessons with `--fails` need it too |
 
+### It starts by knowing what was decided
+
+The code says what a program does. It does not say what was turned down, or why. So a session starts with the notes of its project, by their start: what the person said first, then what agents found out, the newest before the rest, in at most 3 KB. What does not fit is counted, and `nahuali recall` finds it.
+
 When Claude Code compacts a long conversation, the agent forgets what it was told. Nahuali then gives it back what it had written on its own cards, whole, and tells it again the lessons whose moment comes.
 
 ### It dreams, and does not rewrite itself
@@ -295,7 +299,10 @@ A question is asked in a few words or in a sentence, in English or in Spanish. R
 | The past says it is the past | `it said, 6 d ago` stands under what is true now, never in its place |
 | The lines that answer | Of a long card it gives where it stands and the lines with most of what was asked, then how many are left and the command that shows them. `--json` gives the card whole |
 | Nothing is a normal answer | "Nothing known" is what an agent is told to repeat instead of guessing |
+| Another project may know | When nothing here holds every word and another project does, the answer names it |
 | Private stays private | Nothing private to another project is ever offered |
+
+A project that changes its name keeps what it knew: `nahuali rename atlas borealis`. Nothing written changes, and `nahuali rename atlas atlas` gives it back.
 
 ### What is said in other words
 

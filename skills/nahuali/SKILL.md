@@ -34,6 +34,11 @@ With the hooks, a session starts with a short version of this: every
 question waiting on the person and the work changed last. When it says
 there is more, or that the memory did not answer in time, run `nahuali status`.
 
+It also lists **what is known about the project**: its notes, by their start,
+with what the person said first. They hold what was decided and why, which the
+code does not say. Before you propose or decide something one of them is
+about, read it whole with `nahuali show NAME`.
+
 It may also list **what keeps failing here**: errors that stopped three or
 more agents in the last seven days. Do not repeat them.
 
@@ -168,6 +173,9 @@ nahuali note "The audit is on the 20th; the client sends the files a week before
 ```
 
 One or two sentences, with the words someone would look for. Not a diary.
+What the person decides, prefers or turns down about the product is worth a
+note the moment they say it, with why and `--from` their name: every session
+on that project starts by seeing it, whichever tool runs it.
 `nahuali forget NAME "why"` when it goes stale.
 
 ## Before answering about the past
@@ -182,7 +190,10 @@ were and when. Of a long card it gives where it stands and the lines that
 answer; `+29 more lines` is the rest, and `nahuali show NAME` has it whole.
 "it said, 3 d ago: …" under a card is what it said then, not
 what is true now. "Nothing known" is a correct answer: say so instead of
-guessing. `--all` looks in every project.
+guessing. `--all` looks in every project. "ELSEWHERE" names other projects that
+hold every word when this one does not: look there before you say that nothing
+is known. If that project is this one under an older name,
+`nahuali rename OLD` joins them.
 
 What holds every word comes first. Under "CLOSE" comes what holds some of
 them or says something alike in other words, with which words or how alike:

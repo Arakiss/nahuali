@@ -97,6 +97,7 @@ the session that is reading says `this session` instead, and in `status
 | `retire` | `lesson`, `why` | The lesson stopped being true. |
 | `note` | `note`, `text`, and optionally `tags`, `about` | Keeps something worth knowing. |
 | `forget` | `note`, `why` | The note went stale or was wrong. |
+| `rename` | `was` | The event's `project` was called `was` before. Whatever is said under that name, before or since, is of this project. A project that `was` itself has its own name back. |
 | `shown` | `lessons`, `marks`, `doing`, and optionally `session`, `stopped` | Lessons were shown to someone about to act, brought by those `marks`. `doing` is empty: until 0.2.0 it held the start of the command, and a reader from then needs it there. Written by the machine. |
 
 `status` is `"moving"`, `"not-started"`, `"done"` or `{"blocked":"by what"}`.
@@ -115,6 +116,10 @@ then `id`, applied one after another.
 - A card is whatever the latest `work` event left it as.
 - The first close of an ask stands. A later one changes nothing.
 - A work marked private stays private, whatever later events say.
+- Names of projects are settled before anything else, so a line says the name
+  the project had when it was written and is read under the one it has now.
+  When two projects become one, work of the same name is one card. A version
+  from before `rename` ignores it, and keeps showing two projects.
 - A lesson is in force until it is retired, and a note is kept until it is
   forgotten. Neither is ever changed: a better one is a new one.
 

@@ -948,7 +948,9 @@ fn recall_answers_a_question_and_says_so_when_nothing_does() {
     );
     assert_eq!(
         desk.run(&["recall", "audit", "--project", "borealis"]).ok(),
-        "borealis · nothing known about \"audit\"\n"
+        "borealis · nothing known about \"audit\"\n\nELSEWHERE, holding every word: atlas (1 thing)\n  \
+         `--project atlas` or `--all` shows it\n",
+        "who knows is named, what they know is not, and the private one is not even counted"
     );
 
     let found: serde_json::Value =
@@ -2779,4 +2781,77 @@ fn the_board_leaves_when_asked_in_a_terminal_that_does_not_answer() {
         let _ = keys.write_all(b"q");
     }
     assert!(drawn.join().unwrap().contains("\u{1b}[?1049h"), "it was the board, on a screen of its own");
+}
+
+/// What a session of `atlas` is shown when it starts.
+fn started(desk: &Desk) -> String {
+    let input = serde_json::json!({ "session_id": "s1", "cwd": desk.root.join("work"), "source": "startup" });
+    let out = desk.feed(&["hook", "session-start", "claude-code"], &input.to_string()).ok();
+    if out.trim().is_empty() {
+        return out;
+    }
+    let said: serde_json::Value = serde_json::from_str(&out).unwrap();
+    said["hookSpecificOutput"]["additionalContext"].as_str().unwrap().to_string()
+}
+
+#[test]
+fn a_session_starts_knowing_what_was_decided_and_what_somebody_said_comes_first() {
+    let desk = Desk::new("known");
+    desk.run(&["note", "The cover is never blue: ada turned it down", "--from", "ada"]).ok();
+    desk.run(&["note", "The parser reads two formats"]).ok();
+    desk.run(&["note", "The cover of borealis is green", "--project", "borealis"]).ok();
+    let said = started(&desk);
+    let at = |text: &str| said.find(text).unwrap_or_else(|| panic!("`{text}` is not in: {said}"));
+    assert!(at("KNOWN ABOUT THIS PROJECT") < at("never blue"));
+    assert!(at("never blue") < at("two formats"), "{said}");
+    assert!(!said.contains("green"), "another project's is not this one's: {said}");
+
+    let long = "a sentence that goes on and on about one thing ".repeat(6);
+    for n in 0..60 {
+        desk.run(&["note", &format!("number {n}: {long}")]).ok();
+    }
+    let said = started(&desk);
+    assert!(said.contains("never blue"), "what somebody said is not pushed out: {said}");
+    assert!(said.contains(" more · `nahuali recall"), "{said}");
+    assert!(said.len() < 4096, "{} bytes", said.len());
+}
+
+#[test]
+fn a_project_that_changed_its_name_is_asked_under_the_new_one() {
+    let desk = Desk::new("rename");
+    desk.run(&["note", "No dashboards in this product", "--project", "borealis"]).ok();
+    desk.run(&["update", "cover", "--line", "drawn", "--project", "borealis"]).ok();
+    desk.run(&["update", "cover", "--line", "drawn again"]).ok();
+
+    let asked = desk.run(&["recall", "dashboards"]).ok();
+    assert!(asked.contains("nothing known about"), "{asked}");
+    assert!(asked.contains("ELSEWHERE, holding every word: borealis (1 thing)"), "{asked}");
+    assert!(!desk.run(&["recall", "zeppelin"]).ok().contains("ELSEWHERE"));
+
+    let said = desk.run(&["rename", "borealis"]).ok();
+    assert!(said.contains("atlas · holds what `borealis` held: 2 things"), "{said}");
+    assert!(said.contains("one card now: cover"), "{said}");
+    for project in ["atlas", "borealis"] {
+        let asked = desk.run(&["recall", "dashboards", "--project", project]).ok();
+        assert!(asked.contains("atlas · known about"), "{asked}");
+        assert!(desk.run(&["status", "--project", project]).ok().contains("atlas · "));
+    }
+    assert!(started(&desk).contains("No dashboards"));
+    // What is written under the old name is found and can be changed.
+    desk.run(&["update", "cover", "--line", "printed", "--project", "borealis"]).ok();
+    assert!(desk.run(&["show", "cover"]).ok().contains("printed"));
+
+    assert_eq!(desk.run(&["rename", "borealis"]).code, 1, "it was already");
+    assert_eq!(desk.run(&["rename", "cobalt"]).code, 1, "nobody ever said that name");
+    assert_eq!(desk.run(&["rename"]).code, 2);
+    desk.run(&["rename", "borealis", "borealis"]).ok();
+    assert!(desk.run(&["recall", "dashboards"]).ok().contains("nothing known about"));
+}
+
+#[test]
+fn what_is_private_elsewhere_is_not_even_hinted_at() {
+    let desk = Desk::new("hint");
+    desk.run(&["note", "The fee is high", "--project", "borealis", "--private"]).ok();
+    let asked = desk.run(&["recall", "fee"]).ok();
+    assert!(!asked.contains("borealis"), "{asked}");
 }
