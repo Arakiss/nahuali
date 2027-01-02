@@ -2855,3 +2855,22 @@ fn what_is_private_elsewhere_is_not_even_hinted_at() {
     let asked = desk.run(&["recall", "fee"]).ok();
     assert!(!asked.contains("borealis"), "{asked}");
 }
+
+#[test]
+fn the_start_of_a_session_fits_in_what_a_tool_lets_through_however_much_is_held() {
+    let desk = Desk::new("fits");
+    let long = "a sentence that goes on and on about one thing ".repeat(5);
+    for n in 0..12 {
+        desk.run(&["ask", &format!("question {n}: {long}"), "--recommends", &long]).ok();
+        desk.run(&["update", &format!("work-{n}"), "--line", &long, "--next", &long]).ok();
+    }
+    for n in 0..30 {
+        desk.run(&["note", &format!("note {n}: {long}")]).ok();
+        desk.run(&["learn", &format!("rule {n}"), "--moment", &format!("moment {n}: {long}")]).ok();
+    }
+    let said = started(&desk);
+    assert!(said.chars().count() < 10_000, "{} characters", said.chars().count());
+    for section in ["WAITING ON THE PERSON", "KNOWN ABOUT THIS PROJECT", "LESSONS TO READ"] {
+        assert!(said.contains(section), "no {section}: {said}");
+    }
+}
