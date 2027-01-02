@@ -210,7 +210,7 @@ A failure that three in four of those told run into all the same is no mistake o
 
 ### It starts by knowing what was decided
 
-The code says what a program does. It does not say what was turned down, or why. So a session starts with the notes of its project, by their start: what the person said first, then what agents found out, the newest before the rest, in at most 3 KB. What does not fit is counted, and `nahuali recall` finds it.
+The code says what a program does. It does not say what was turned down, or why. So a session starts with the notes of its project, by their start: what the person said first, then what agents found out, the newest before the rest, in at most 3 KB, or less when the board is long: all of it together stays under the 10,000 characters a tool lets through. What does not fit is counted, and `nahuali recall` finds it.
 
 When Claude Code compacts a long conversation, the agent forgets what it was told. Nahuali then gives it back what it had written on its own cards, whole, and tells it again the lessons whose moment comes.
 
