@@ -42,6 +42,7 @@ impl Marks {
         (!tail.is_empty()).then(|| tail.into_iter().collect::<String>().to_ascii_lowercase())
     }
 
+    /// Those of an event, in the project it is of now.
     fn of(event: &Event) -> Self {
         Self {
             who: event.by.clone(),
@@ -357,6 +358,8 @@ pub struct State {
     asks: BTreeMap<String, Ask>,
     lessons: BTreeMap<String, Lesson>,
     notes: BTreeMap<String, Note>,
+    /// The names projects had before, and the one each took.
+    renamed: BTreeMap<String, String>,
     /// Events of a kind this version does not know.
     pub unknown: usize,
 }
@@ -367,10 +370,52 @@ impl State {
         ordered.sort_by(|a, b| (a.at, &a.id).cmp(&(b.at, &b.id)));
         ordered.dedup_by(|a, b| a.id == b.id);
         let mut state = Self::default();
+        // The names first: what was said before a project changed its name is
+        // of the new one too.
+        for event in &ordered {
+            if let What::Rename(rename) = &event.what {
+                // Whoever takes a name has it, even if it was left before.
+                // That is also why no name ever leads back to itself.
+                state.renamed.remove(&event.project);
+                if rename.was != event.project {
+                    state.renamed.insert(rename.was.clone(), event.project.clone());
+                }
+            }
+        }
         for event in ordered {
-            state.apply(event);
+            let project = state.called(&event.project);
+            if project == event.project {
+                state.apply(event);
+            } else {
+                let project = project.to_string();
+                state.apply(&Event { project, ..event.clone() });
+            }
         }
         state
+    }
+
+    /// What a project is called now.
+    pub fn called<'a>(&'a self, project: &'a str) -> &'a str {
+        let mut name = project;
+        while let Some(new) = self.renamed.get(name) {
+            name = new;
+        }
+        name
+    }
+
+    /// The names a project had before, in alphabetical order.
+    pub fn was_called(&self, project: &str) -> Vec<&str> {
+        let now = self.called(project);
+        self.renamed.keys().map(String::as_str).filter(|old| self.called(old) == now).collect()
+    }
+
+    /// The same reach, by what its project is called now.
+    fn now<'a>(&'a self, scope: Scope<'a>) -> Scope<'a> {
+        match scope {
+            Scope::Project(p) => Scope::Project(self.called(p)),
+            Scope::AllFrom(p) => Scope::AllFrom(self.called(p)),
+            Scope::Everything => Scope::Everything,
+        }
     }
 
     fn apply(&mut self, event: &Event) {
@@ -526,6 +571,8 @@ impl State {
                     }
                 }
             }
+            // Read before anything else: see `fold`.
+            What::Rename(_) => {}
             What::Unknown => self.unknown += 1,
         }
     }
@@ -563,6 +610,7 @@ impl State {
 
     /// The lessons in force that reach this scope, the newest first.
     pub fn lessons(&self, scope: Scope<'_>) -> Vec<&Lesson> {
+        let scope = self.now(scope);
         let mut lessons: Vec<&Lesson> =
             self.lessons.values().filter(|l| l.in_force() && scope.reaches(&l.marks, l.everywhere)).collect();
         lessons.sort_by_key(|l| (std::cmp::Reverse(l.marks.at), l.id.clone()));
@@ -594,6 +642,7 @@ impl State {
 
     /// The notes still kept that this scope sees, the newest first.
     pub fn notes(&self, scope: Scope<'_>) -> Vec<&Note> {
+        let scope = self.now(scope);
         let mut notes: Vec<&Note> =
             self.notes.values().filter(|n| n.forgotten.is_none() && scope.sees(&n.marks)).collect();
         notes.sort_by_key(|n| (std::cmp::Reverse(n.marks.at), n.id.clone()));
@@ -698,6 +747,7 @@ impl State {
         near: &[(String, f64)],
         line: f64,
     ) -> Vec<Answer> {
+        let scope = self.now(scope);
         let things: Vec<Thing> =
             self.things().into_iter().filter(|t| scope.reaches(&t.marks, t.everywhere)).collect();
         // What each thing says now, and after them what the cards said before.
@@ -778,7 +828,7 @@ impl State {
     }
 
     pub fn work(&self, project: &str, slug: &str) -> Option<&Work> {
-        self.works.get(&(project.to_string(), slug.to_string()))
+        self.works.get(&(self.called(project).to_string(), slug.to_string()))
     }
 
     pub fn ask(&self, id: &str) -> Option<&Ask> {
@@ -839,11 +889,12 @@ impl State {
             .chain(self.asks.values().map(|a| &a.marks))
             .chain(self.lessons.values().map(|l| &l.marks))
             .chain(self.notes.values().map(|n| &n.marks))
-            .any(|m| m.project == project)
+            .any(|m| m.project == self.called(project))
     }
 
     /// What waits on the person, the longest wait first.
     pub fn open_asks(&self, scope: Scope<'_>) -> Vec<&Ask> {
+        let scope = self.now(scope);
         let mut asks: Vec<&Ask> =
             self.asks.values().filter(|a| a.is_open() && scope.sees(&a.marks)).collect();
         asks.sort_by_key(|a| (a.marks.at, a.id.clone()));
@@ -852,6 +903,7 @@ impl State {
 
     /// The open asks that hold a piece of work back.
     pub fn asks_on(&self, project: &str, slug: &str) -> Vec<&Ask> {
+        let project = self.called(project);
         let on = |a: &&Ask| a.marks.project == project && a.work.as_deref() == Some(slug);
         self.open_asks(Scope::Project(project)).into_iter().filter(on).collect()
     }
@@ -859,6 +911,7 @@ impl State {
     /// The works on the board: what needs a person first, then the most
     /// recently touched. Finished work leaves a day after it was finished.
     pub fn works(&self, scope: Scope<'_>, now: Time) -> Vec<&Work> {
+        let scope = self.now(scope);
         let mut works: Vec<&Work> = self
             .works
             .values()
@@ -873,6 +926,7 @@ impl State {
 
     /// Asks closed at or after `since`, the latest first.
     pub fn closed_asks(&self, scope: Scope<'_>, since: Time) -> Vec<&Ask> {
+        let scope = self.now(scope);
         let mut asks: Vec<&Ask> = self
             .asks
             .values()

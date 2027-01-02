@@ -2,8 +2,8 @@
 //! agent without the agent having to remember to ask.
 //!
 //! - `nahuali hook session-start`: where this project stands, when a
-//!   session begins, and the lessons whose moment no command shows, by that
-//!   moment. Nothing when nothing is held.
+//!   session begins, what is known of it, and the lessons whose moment no
+//!   command shows, by that moment. Nothing when nothing is held.
 //! - `nahuali hook pre-tool`: the lessons whose moment is the command about
 //!   to run, once per session each. A lesson marked to stop refuses the
 //!   command that once; running it again goes through.
@@ -50,6 +50,9 @@ const PATIENCE: Duration = Duration::from_millis(2500);
 /// always all there. A card on the board takes about 250 bytes: this is
 /// what eight of them take.
 const BRIEF: text::Budget = text::Budget { works: 8, bytes: 2048, decided: 3 };
+
+/// How many bytes what is known of the project takes there: about twenty notes.
+const KNOWN: usize = 3072;
 
 /// How many bytes the moments no command shows take there: about twenty.
 const MOMENTS: usize = 2048;
@@ -224,6 +227,7 @@ fn run(kind: &str, input: &Value, tool: Option<&str>) -> Option<String> {
         }
         Err(_) => return None,
     };
+    let project = mind.state().called(&project).to_string();
     match kind {
         "session-start" => {
             let compacted = input["source"] == "compact";
@@ -346,11 +350,13 @@ fn session_start(
     let own = compacted.then(|| report.own()).flatten();
     let failing = failing(mind, project, local, tool, agent).map(|f| format!("nahuali · {f}"));
     // Lessons for everywhere alone say nothing of a project that holds nothing.
+    let known = report.known(KNOWN).map(|k| format!("nahuali · {k}"));
     let held = board.is_some()
+        || known.is_some()
         || report.state.lessons(report.scope).iter().any(|l| !l.everywhere && l.marks.project == project);
     let moments = held.then(|| report.moments(MOMENTS)).flatten().map(|m| format!("nahuali · {m}"));
     let dreamt = held.then(|| crate::dream::nudge(mind, local, project, now)).flatten();
-    let said: Vec<String> = [board, own, moments, failing, dreamt].into_iter().flatten().collect();
+    let said: Vec<String> = [board, own, known, moments, failing, dreamt].into_iter().flatten().collect();
     (!said.is_empty()).then(|| said.join("\n\n"))
 }
 

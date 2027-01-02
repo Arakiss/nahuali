@@ -117,6 +117,11 @@ pub enum Error {
     /// One lesson cannot take the place of several projects' own, unless it
     /// is for every project.
     SeveralProjects(Vec<String>),
+    /// A project that already goes by the name it is given.
+    SameProject {
+        was: String,
+        now: String,
+    },
     /// A moment whose words mark nothing: the lesson would never be shown.
     MarksNothing(String),
     /// Words of an error that many errors have.
@@ -160,6 +165,8 @@ impl fmt::Display for Error {
                 "those lessons belong to {}: say --everywhere if the new one is for every project, or replace them one by one",
                 projects.join(" and ")
             ),
+            Self::SameProject { was, now } if was == now => write!(f, "`{now}` is already its name"),
+            Self::SameProject { was, now } => write!(f, "what was said in `{was}` is already of `{now}`"),
             Self::MarksNoFailure(text) => write!(
                 f,
                 "`{text}` could be any error: give two words of it or more, as in --fails \"command not found: timeout\""
@@ -569,6 +576,23 @@ impl<J: Journal> Mind<J> {
         sig.private |= found.marks.private;
         self.write(sig, What::Forget(event::Forget { note: found.id.clone(), why }))?;
         Ok(self.state.note(&found.id).expect("it was there").clone())
+    }
+
+    /// Say that the project of `sig` was called `was` before. What is held
+    /// under that name is of the new one from here on, and so is whatever is
+    /// said under it later. Nothing that was written changes: to say that a
+    /// project was called what it is called gives it its own name back.
+    pub fn rename(&mut self, sig: Signature, was: &str) -> Result<(), Error> {
+        named("a project", was)?;
+        let (now, own) = (self.state.called(was), was == sig.project);
+        // Its own name back, when it has it; or the name it already goes by.
+        if now == sig.project {
+            return Err(Error::SameProject { was: was.to_string(), now: now.to_string() });
+        }
+        if !own && !self.state.has_project(was) {
+            return Err(Error::NoSuch { what: "project", given: was.to_string(), could_be: Vec::new() });
+        }
+        self.write(sig, What::Rename(event::Rename { was: was.to_string() })).map(|_| ())
     }
 
     /// Record that lessons were shown to someone about to act, and the

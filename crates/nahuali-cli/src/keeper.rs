@@ -261,6 +261,7 @@ fn kind(what: &What) -> &'static str {
         What::Retire(_) => "retire",
         What::Note(_) => "note",
         What::Forget(_) => "forget",
+        What::Rename(_) => "rename",
         What::Shown(_) => "shown",
         What::Unknown => "unknown",
     }

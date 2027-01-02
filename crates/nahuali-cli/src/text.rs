@@ -219,6 +219,38 @@ impl Report<'_> {
         Some(out)
     }
 
+    /// The notes of this project, by their start, in at most so many bytes:
+    /// what somebody said before what an agent found out, then the newest. A
+    /// note helps only whoever knows to ask for it, and an agent that is not
+    /// told what was decided proposes again what was turned down.
+    pub fn known(&self, bytes: usize) -> Option<String> {
+        let mut notes = self.state.notes(self.scope);
+        notes.sort_by_key(|n| (matches!(n.marks.who, Actor::Agent(_)), std::cmp::Reverse(n.marks.at)));
+        let mut out = String::new();
+        let mut told = 0;
+        for note in &notes {
+            let line = format!("  note:{}  {}\n", note.id, start(&note.text, KNOWN));
+            if told > 0 && out.len() + line.len() > bytes {
+                break;
+            }
+            out.push_str(&line);
+            told += 1;
+        }
+        if told == 0 {
+            return None;
+        }
+        if told < notes.len() {
+            out.push_str(&format!(
+                "  +{} more · `nahuali recall \"ABOUT\"` finds them\n",
+                notes.len() - told
+            ));
+        }
+        Some(format!(
+            "KNOWN ABOUT THIS PROJECT\nWhat was said or found out here, by its start. Before you propose or decide \
+             something one of them is about, read it whole: `nahuali show NAME`\n{out}"
+        ))
+    }
+
     /// The lessons whose moment no command and no error shows, by their
     /// moment, in at most so many bytes: this project's own first, then the
     /// newest. Nobody was ever told five in six of them. An agent cannot be
@@ -627,6 +659,9 @@ fn decided_by(marks: &Marks, now: Time) -> String {
 
 /// How much of a lesson's moment is shown where many are.
 const MOMENT: usize = 100;
+
+/// How much of a note is shown when a session starts.
+const KNOWN: usize = 130;
 
 /// How what was found out about a failure is left to the next.
 pub const TEACH: &str = "Whoever finds what avoids one of them leaves it to the next: \

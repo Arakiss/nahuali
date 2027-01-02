@@ -5,7 +5,7 @@ use nahuali_core::{Answer, Doing, Lesson, Mind, NewLesson, NewNote, Scope, Thing
 use serde_json::json;
 
 use crate::remote::Remote;
-use crate::{Failure, env, open, parse, placed, settle, sign, sign_anywhere, text, usage, words};
+use crate::{Failure, env, here, open, parse, placed, settle, sign, sign_anywhere, text, usage, words};
 
 /// `nahuali learn "RULE" --moment "WHEN" [--when "WORDS"]… [--replaces LESSON]… [--everywhere] [--stop]`
 pub fn learn(argv: &[String]) -> Result<String, Failure> {
@@ -223,7 +223,7 @@ pub fn lessons(argv: &[String]) -> Result<String, Failure> {
     let args = parse(argv, &[], &["all", "told"])?;
     let [] = words(&args, "lessons takes no words")?;
     let mind = open(&args)?;
-    let project = env::project(args.value("project")).map_err(Failure::Usage)?;
+    let project = here(&args, &mind)?;
     let scope = if args.has("all") { Scope::AllFrom(&project) } else { Scope::Project(&project) };
     let mut lessons = mind.state().lessons(scope);
     if args.has("told") {
@@ -294,7 +294,7 @@ pub fn recall(argv: &[String]) -> Result<String, Failure> {
         None => 8,
     };
     let mind = open(&args)?;
-    let project = env::project(args.value("project")).map_err(Failure::Usage)?;
+    let project = here(&args, &mind)?;
     let scope = if args.has("all") { Scope::AllFrom(&project) } else { Scope::Project(&project) };
     let near = mind
         .journal()
@@ -331,10 +331,15 @@ pub fn recall(argv: &[String]) -> Result<String, Failure> {
         let (found, near) = (list(found), list(close));
         return Ok(format!("{}\n", json!({ "about": about, "found": found, "of": all, "near": near })));
     }
-    if all == 0 {
-        return Ok(format!("{whose} · nothing known about \"{about}\"\n"));
-    }
     let now = Time::from_millis(env::now_ms());
+    let elsewhere = if whole == 0 && !args.has("all") {
+        elsewhere(mind.state(), &project, &about)
+    } else {
+        String::new()
+    };
+    if all == 0 {
+        return Ok(format!("{whose} · nothing known about \"{about}\"\n{elsewhere}"));
+    }
     let known = if all > shown.len() {
         format!("{} of {all} things · `--limit {}` shows more", shown.len(), all.min(50))
     } else {
@@ -353,6 +358,76 @@ pub fn recall(argv: &[String]) -> Result<String, Failure> {
             out.push_str(&text::answer_block(answer, &about, args.has("all"), now));
         }
     }
+    out.push_str(&elsewhere);
+    Ok(out)
+}
+
+/// The projects that do hold every word of a question nothing here holds
+/// whole: otherwise "nothing known" would be taken for nobody knowing.
+fn elsewhere(state: &nahuali_core::State, project: &str, about: &str) -> String {
+    let mut held: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for answer in state.answers(Scope::AllFrom(project), about, &[], line()) {
+        if answer.every && answer.thing.marks.project != project {
+            *held.entry(answer.thing.marks.project).or_default() += 1;
+        }
+    }
+    let mut held: Vec<(String, usize)> = held.into_iter().collect();
+    held.sort_by_key(|(name, n)| (std::cmp::Reverse(*n), name.clone()));
+    let Some((first, _)) = held.first() else { return String::new() };
+    let first = first.clone();
+    let named: Vec<String> = held
+        .iter()
+        .take(ELSEWHERE)
+        .map(|(name, n)| format!("{name} ({})", count(*n, "thing", "things")))
+        .collect();
+    let more = held.len().saturating_sub(ELSEWHERE);
+    let more = if more == 0 { String::new() } else { format!(" and {}", count(more, "other", "others")) };
+    format!(
+        "\nELSEWHERE, holding every word: {}{more}\n  `--project {first}` or `--all` shows it\n",
+        named.join(", ")
+    )
+}
+
+/// How many other projects an answer names.
+const ELSEWHERE: usize = 3;
+
+/// `nahuali rename OLD [NEW]`: a project that changed its name keeps what
+/// it knew.
+pub fn rename(argv: &[String]) -> Result<String, Failure> {
+    let args = parse(argv, &[], &[])?;
+    let what = "rename takes the name a project had and the one it has now, or this project's if you leave it out: \
+                nahuali rename atlas borealis";
+    let mut sig = sign_anywhere(&args)?;
+    let was = match args.words.as_slice() {
+        [was] => was.clone(),
+        [was, now] => {
+            sig.project = now.clone();
+            was.clone()
+        }
+        _ => return Err(usage(what)),
+    };
+    let mut mind = open(&args)?;
+    let now = sig.project.clone();
+    let works = |project: &str| -> Vec<String> {
+        let all =
+            mind.state().things().into_iter().filter(|t| t.kind == "work" && t.marks.project == project);
+        all.map(|t| t.key.rsplit('/').next().unwrap_or_default().to_string()).collect()
+    };
+    let (before, after) = (works(mind.state().called(&was)), works(mind.state().called(&now)));
+    let both: Vec<String> = before.into_iter().filter(|slug| after.contains(slug)).collect();
+    mind.rename(sig, &was)?;
+    if was == now {
+        return Ok(format!("{now} · has its own name again, and what was said under it\n"));
+    }
+    let held = mind.state().things().iter().filter(|t| t.marks.project == now).count();
+    let mut out = format!(
+        "{now} · holds what `{was}` held: {} in all, and whatever is still said under that name\n  \
+         to give it back: nahuali rename {was} {was}\n",
+        count(held, "thing", "things")
+    );
+    if !both.is_empty() {
+        out.push_str(&format!("  both had work of this name, and it is one card now: {}\n", both.join(", ")));
+    }
     Ok(out)
 }
 
@@ -368,7 +443,7 @@ pub fn show(argv: &[String]) -> Result<String, Failure> {
     let now = Time::from_millis(env::now_ms());
     let kinds = ["ask:", "decision:", "lesson:", "note:"];
     let mind = open(&args)?;
-    let project = env::project(args.value("project")).map_err(Failure::Usage)?;
+    let project = here(&args, &mind)?;
     // `atlas/ask:k3f9q2` is how the board of every project says it.
     let bare = name.split_once('/').map_or(name.as_str(), |(_, rest)| rest);
     // `answer k3f9q2` takes the name alone, and so does this, whole. A piece
@@ -397,7 +472,7 @@ pub fn show(argv: &[String]) -> Result<String, Failure> {
     let slug = placed(&mut args, &name)?;
     settle(&mut args, &mind, Some(&slug))?;
     let from = project;
-    let project = env::project(args.value("project")).map_err(Failure::Usage)?;
+    let project = here(&args, &mind)?;
     let state = mind.state();
     let work = state
         .work(&project, &slug)
@@ -440,7 +515,7 @@ pub fn failing(argv: &[String]) -> Result<String, Failure> {
         ));
     }
     let mind = open(&args)?;
-    let project = env::project(args.value("project")).map_err(Failure::Usage)?;
+    let project = here(&args, &mind)?;
     let local = env::home(args.value("home")).map_err(Failure::Usage)?.join("local");
     let now = Time::from_millis(env::now_ms());
     if let Some(share) = args.value("control") {

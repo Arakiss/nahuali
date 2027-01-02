@@ -23,7 +23,7 @@ use nahuali_core::{Lesson, Mind, Scope, Standing, State, Status, Time, dream, id
 use serde_json::json;
 
 use crate::remote::Remote;
-use crate::{Failure, env, heard, open, parse, words};
+use crate::{Failure, env, heard, here, open, parse, words};
 
 /// How many are shown at once: a long list is put off. Their lessons are shown
 /// whole: what is not read cannot be kept in the one that takes their place.
@@ -417,7 +417,7 @@ pub fn run(argv: &[String]) -> Result<String, Failure> {
     let args = parse(argv, &["fine"], &["all", "json"])?;
     let [] = words(&args, "dream takes no words")?;
     let mind = open(&args)?;
-    let project = env::project(args.value("project")).map_err(Failure::Usage)?;
+    let project = here(&args, &mind)?;
     let local = env::home(args.value("home")).map_err(Failure::Usage)?.join("local");
     let now = Time::from_millis(env::now_ms());
     let scope = if args.has("all") { Scope::AllFrom(&project) } else { Scope::Project(&project) };
